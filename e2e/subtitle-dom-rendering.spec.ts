@@ -8,8 +8,88 @@ import {
     test,
     VIDEO_ROUTE
 } from './fixtures';
+import { loadScaledMs } from './load-scaled-bounds';
 
 test.setTimeout(180_000);
+
+test('custom subtitle cues update on video frames without rewriting unchanged text', async ({ page, config }) => {
+    test.setTimeout(loadScaledMs(300_000));
+    await login(page, config.username, config.password);
+    const video = await startPlayback(page, config);
+
+    // Fetch the real selected track; no substitute cue data or media clock.
+    await clickOsdControl(page, '.videoOsdBottom-maincontrols .btnSubtitles');
+    await page.locator('.actionSheetMenuItem[data-id="-1"]').click();
+    await clickOsdControl(page, '.videoOsdBottom-maincontrols .btnSubtitles');
+    const trackResponse = page.waitForResponse(response =>
+        response.url().includes('/Subtitles/') && response.url().includes('/Stream.js') && response.ok(),
+    { timeout: loadScaledMs(60_000) });
+    await page.locator('.actionSheetMenuItem', { hasText: 'English' }).first().click();
+    const track = await (await trackResponse).json() as {
+        TrackEvents: Array<{ StartPositionTicks: number; EndPositionTicks: number; Text?: string }>
+    };
+    const candidates = track.TrackEvents.filter(cue => cue.Text
+        && cue.StartPositionTicks > 20 * 10_000_000
+        && cue.EndPositionTicks - cue.StartPositionTicks > 7_000_000);
+    expect(candidates.length).toBeGreaterThanOrEqual(3);
+    const first = candidates[0];
+    const cues = candidates.filter(cue => cue.StartPositionTicks <= first.StartPositionTicks + 12 * 10_000_000).slice(0, 3);
+    expect(cues).toHaveLength(3);
+    const subtitle = page.locator('.videoSubtitlesInner:not(.videoSubtitlesPreviewLine)').first();
+    await expect(subtitle).toBeAttached({ timeout: loadScaledMs(30_000) });
+    await video.evaluate((element: HTMLVideoElement, start) => {
+        element.pause();
+        element.currentTime = start;
+    }, first.StartPositionTicks / 10_000_000 - 0.5);
+    await expect.poll(() => video.evaluate((element: HTMLVideoElement) => !element.seeking), {
+        timeout: loadScaledMs(60_000)
+    }).toBe(true);
+    await subtitle.evaluate(element => {
+        const videoElement = document.querySelector('video')!;
+        const target = window as unknown as { cueMutations: Array<{ time: number; text: string }> };
+        target.cueMutations = [];
+        new MutationObserver(() => target.cueMutations.push({
+            time: videoElement.currentTime,
+            text: element.textContent || ''
+        })).observe(element, { childList: true, subtree: true, characterData: true });
+    });
+    await video.evaluate((element: HTMLVideoElement) => element.play());
+    await expect.poll(() => video.evaluate((element: HTMLVideoElement) => element.currentTime), {
+        timeout: loadScaledMs(60_000)
+    }).toBeGreaterThan(cues[2].StartPositionTicks / 10_000_000 + 0.3);
+    await video.evaluate((element: HTMLVideoElement) => element.pause());
+
+    const mutations = await page.evaluate(() =>
+        (window as unknown as { cueMutations: Array<{ time: number; text: string }> }).cueMutations);
+    const normalize = (text: string) => {
+        let plain = '';
+        let inTag = false;
+        for (const character of text) {
+            if (character === '<') {
+                inTag = true;
+                plain += ' ';
+            } else if (character === '>' && inTag) {
+                inTag = false;
+            } else if (!inTag) {
+                plain += character === '\u200e' ? ' ' : character;
+            }
+        }
+        return plain.replace(/\s+/g, ' ').trim();
+    };
+    console.log('C9_FRAME_OBSERVATIONS ' + JSON.stringify({ cues, mutations }));
+    for (const cue of cues) {
+        const start = cue.StartPositionTicks / 10_000_000;
+        const rendered = mutations.find(change => change.time >= start && normalize(change.text) === normalize(cue.Text || ''));
+        expect.soft(rendered, `cue at ${start} rendered`).toBeDefined();
+        // Includes one decoded frame plus browser scheduling; the old 265 ms
+        // timeupdate cadence misses this bound for these consecutive cues.
+        if (rendered) expect.soft(rendered.time - start).toBeLessThan(0.12);
+    }
+    const nonEmpty = mutations.filter(change => normalize(change.text));
+    for (let i = 1; i < nonEmpty.length; i++) {
+        expect(normalize(nonEmpty[i].text)).not.toBe(normalize(nonEmpty[i - 1].text));
+    }
+});
 
 /** User-entry-point coverage for DOM, Native-preference, and Document PiP subtitle rendering. */
 
