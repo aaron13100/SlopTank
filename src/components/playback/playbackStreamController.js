@@ -134,9 +134,15 @@ export function createPlaybackStreamController(context) {
 
     function changeStream(player, ticks, params) {
         if (canPlayerSeek(player) && params == null) {
-            const offset = context.state.getPlayerData(player).streamInfo?.transcodingOffsetTicks || 0;
-            player.currentTime(Math.max(0, Math.floor((ticks - offset) / 10000)));
-            return;
+            const streamInfo = context.state.getPlayerData(player).streamInfo;
+            const beforeHlsStart = manager.playMethod(player) === 'Transcode'
+                && (streamInfo.url || '').toLowerCase().indexOf('.m3u8') !== -1
+                && ticks < (streamInfo.playerStartPositionTicks || 0) + (streamInfo.transcodingOffsetTicks || 0);
+            if (!beforeHlsStart) {
+                const offset = streamInfo?.transcodingOffsetTicks || 0;
+                player.currentTime(Math.max(0, Math.floor((ticks - offset) / 10000)));
+                return;
+            }
         }
 
         params = params || {};

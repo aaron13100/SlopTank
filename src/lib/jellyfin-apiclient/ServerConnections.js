@@ -2,7 +2,7 @@
 // NOTE: This is used for jsdoc return type
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 import { Api } from '@jellyfin/sdk';
-import { Credentials, ApiClient } from 'jellyfin-apiclient';
+import { Credentials } from 'jellyfin-apiclient';
 
 import { appHost } from 'components/apphost';
 import appSettings from 'scripts/settings/appSettings';
@@ -15,6 +15,7 @@ import { queryClient } from 'utils/query/queryClient';
 import { flushPendingPlaybackStartupTraces } from 'components/playback/playbackStartupTrace';
 
 import ConnectionManager from './connectionManager';
+import CookieSessionApiClient from './CookieSessionApiClient';
 
 const normalizeImageOptions = options => {
     if (!options.quality && (options.maxWidth || options.width || options.maxHeight || options.height || options.fillWidth || options.fillHeight)) {
@@ -57,7 +58,6 @@ class ServerConnections extends ConnectionManager {
             void flushPendingPlaybackStartupTraces(this.getApiClient(user.ServerId));
         });
 
-
         Events.on(this, 'apiclientcreated', (_e, apiClient) => {
             apiClient.getMaxBandwidth = getMaxBandwidth;
             apiClient.normalizeImageOptions = normalizeImageOptions;
@@ -91,7 +91,7 @@ class ServerConnections extends ConnectionManager {
     initApiClient(server) {
         console.debug('creating ApiClient singleton');
 
-        const apiClient = new ApiClient(
+        const apiClient = new CookieSessionApiClient(
             server,
             appHost.appName(),
             appHost.appVersion(),

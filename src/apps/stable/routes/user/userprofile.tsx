@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-07-28, 2026-09-08, 2026-09-09.
+// SlopTank modification notice: added or changed by SlopTank on 2026-07-28, 2026-09-08, 2026-09-09, 2026-11-15.
 import type { UserDto } from '@jellyfin/sdk/lib/generated-client';
 import { ImageType } from '@jellyfin/sdk/lib/generated-client/models/image-type';
 import React, { FunctionComponent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -37,6 +37,7 @@ import { useUser } from 'apps/dashboard/features/users/api/useUser';
 import loading from 'components/loading/loading';
 import { queryClient } from 'utils/query/queryClient';
 import UserPasswordForm from 'components/dashboard/users/UserPasswordForm';
+import ExternalLoginLinks from 'components/dashboard/users/ExternalLoginLinks';
 import Page from 'components/Page';
 import Loading from 'components/loading/LoadingComponent';
 import Button from 'elements/emby-button/Button';
@@ -381,6 +382,7 @@ const UserProfile: FunctionComponent = () => {
                     </section>
                 )}
                 <UserPasswordForm user={user} />
+                {user.Id && <ExternalLoginLinks userId={user.Id} />}
             </div>
         </Page>
     );

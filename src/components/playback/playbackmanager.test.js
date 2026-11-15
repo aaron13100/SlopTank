@@ -14,6 +14,7 @@ import { resolvePlaybackMediaStreams } from './mediaStreams';
 import { appRouter } from '../router/appRouter';
 import YoutubePlayer from '../../plugins/youtubePlayer/plugin';
 import { playbackManager } from './playbackmanager';
+import { createPlaybackStreamController } from './playbackStreamController';
 
 /**
  * Trailer playback coverage (t_260722_143145_607), driven through the real
@@ -825,5 +826,95 @@ describe('playbackManager.setMaxStreamingBitrate awaitability', () => {
         // failure now reaches the instantMix caller instead of floating.
         instantMixResponse.resolve({ Items: [] });
         await waitFor(() => state.settled);
+    });
+});
+
+describe('resumed HLS native seek boundaries', () => {
+    function fixture({ playMethod = 'Transcode', hls = true, start = 23510000000, offset = 0 } = {}) {
+        const currentItem = { Id: 'seek-item', ServerId: 'seek-server', MediaType: 'Video', playOptions: {} };
+        const mediaSource = { Id: 'selected-source' };
+        const original = {
+            url: hls ? 'https://seek.test/master.m3u8' : 'https://seek.test/stream.mp4',
+            playMethod, playerStartPositionTicks: start, transcodingOffsetTicks: offset,
+            liveStreamId: 'selected-live-stream', lastMediaInfoQuery: { source: 'unchanged' }
+        };
+        const data = { streamInfo: original, audioStreamIndex: 2, subtitleStreamIndex: 5, secondarySubtitleStreamIndex: 9 };
+        const calls = { native: [], requests: [], played: [] };
+        const api = { stopActiveEncodings: () => Promise.resolve() };
+        const player = {
+            isLocalPlayer: true,
+            currentTime(value) { calls.native.push(value); },
+            duration: () => 3600,
+            seekable: () => true,
+            getDeviceProfile: () => Promise.resolve({}),
+            play(info) {
+                calls.played.push(info);
+                return Promise.resolve();
+            }
+        };
+        const controller = createPlaybackStreamController({
+            manager: {
+                playMethod: () => playMethod,
+                playSessionId: () => 'existing-session',
+                currentItem: () => currentItem,
+                currentMediaSource: () => mediaSource,
+                getMaxStreamingBitrate: () => 8000000
+            },
+            state: { getPlayerData: () => data },
+            serverConnections: { getApiClient: () => api },
+            mediaSource: {
+                fetchPlaybackInfo(...args) {
+                    calls.requests.push(args);
+                    return Promise.resolve({ MediaSources: [mediaSource] });
+                },
+                validatePlaybackInfoResult: () => true
+            },
+            streamInfo: { createStreamInfo: () => ({ url: 'https://seek.test/fresh.m3u8' }) },
+            reporting: { sendProgressUpdate: () => undefined }
+        });
+        return { controller, player, data, original, calls };
+    }
+
+    it.each([0, 12000000000])('reopens the selected stream for an earlier target %s without changing source clocks', async target => {
+        const test = fixture();
+        await test.controller.seek(target, test.player);
+        expect(test.calls.native).toEqual([]);
+        expect(test.calls.requests).toHaveLength(1);
+        expect(test.calls.requests[0].slice(4, 6)).toEqual(['selected-source', 'selected-live-stream']);
+        expect(test.calls.requests[0][6]).toMatchObject({
+            startPosition: target, audioStreamIndex: 2, subtitleStreamIndex: 5, maxBitrate: 8000000
+        });
+        expect(test.calls.requests[0][6].allowVideoStreamCopy).not.toBe(false);
+        expect(test.calls.played).toHaveLength(1);
+        expect(test.original.playerStartPositionTicks).toBe(23510000000);
+        expect(test.original.transcodingOffsetTicks).toBe(0);
+        expect(test.data.secondarySubtitleStreamIndex).toBe(9);
+    });
+
+    it('uses the existing original-start sum when an offset is present', async () => {
+        const test = fixture({ start: 600000000, offset: 400000000 });
+        await test.controller.seek(900000000, test.player);
+        expect(test.calls.requests[0][6].startPosition).toBe(900000000);
+        expect(test.calls.native).toEqual([]);
+        expect(test.original.transcodingOffsetTicks).toBe(400000000);
+    });
+
+    it.each([23510000000, 24000000000])('keeps native seeking at or after the original start %s', async target => {
+        const test = fixture();
+        await test.controller.seek(target, test.player);
+        expect(test.calls.native).toEqual([target / 10000]);
+        expect(test.calls.requests).toEqual([]);
+    });
+
+    it.each([
+        { start: 0 },
+        { hls: false },
+        { playMethod: 'DirectPlay' },
+        { playMethod: 'DirectStream' }
+    ])('preserves native zero seeking for %j', async options => {
+        const test = fixture(options);
+        await test.controller.seek(0, test.player);
+        expect(test.calls.native).toEqual([0]);
+        expect(test.calls.requests).toEqual([]);
     });
 });

@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-07-31, 2026-08-03, 2026-08-29, 2026-09-08, 2026-09-09, 2026-11-03, 2026-11-05, 2026-11-15.
+// SlopTank modification notice: added or changed by SlopTank on 2026-07-31, 2026-08-03, 2026-08-29, 2026-09-08, 2026-09-09, 2026-10-13, 2026-11-03, 2026-11-05, 2026-11-15.
 import DOMPurify from 'dompurify';
 import markdownIt from 'markdown-it';
 
@@ -27,6 +27,8 @@ import { loadDynamicModule } from 'utils/dynamicImport';
 import { getBrandingOptionsQuery } from 'utils/query/brandingOptions';
 import { queryClient } from 'utils/query/queryClient';
 import { toApi } from 'utils/jellyfin-apiclient/compat';
+import { ajax } from '../../../utils/fetch';
+import { getExternalLoginProviders } from 'utils/jellyfin-apiclient/externalLogin';
 
 const enableFocusTransform = !browser.slow && !browser.edge;
 
@@ -223,6 +225,82 @@ export default function (view, params) {
         return '/web/home';
     }
 
+    function showExternalLoginError(detail) {
+        const target = view.querySelector('.externalLoginError');
+        target.textContent = detail;
+        target.classList.remove('hide');
+    }
+
+    async function finishExternalLogin(apiClient) {
+        const serverUrl = apiClient.serverAddress();
+        if (new URL(serverUrl).origin !== window.location.origin) {
+            showExternalLoginError('External sign-in returned to a different server origin (EXTERNAL_COOKIE_ORIGIN_MISMATCH).');
+            return;
+        }
+
+        try {
+            // Bare, same-origin transport: the HttpOnly cookie is the only
+            // credential, and the real server checks it on every request.
+            const user = await ajax({
+                type: 'GET',
+                url: apiClient.getUrl('/Users/Me'),
+                dataType: 'json'
+            });
+            if (!user?.Id) {
+                showExternalLoginError('External sign-in returned no local user (EXTERNAL_COOKIE_USER_MISSING).');
+                return;
+            }
+
+            await ServerConnections.completeExternalCookieLogin(apiClient, user);
+            Dashboard.onServerChanged(user.Id, null, apiClient);
+            Dashboard.navigate(getTargetUrl());
+        } catch (error) {
+            const detail = error?.status ? `HTTP ${error.status}` : error?.code || error?.message || 'NO_RESPONSE';
+            showExternalLoginError(`External sign-in could not establish a local session (${detail}).`);
+            console.error('[LoginPage] external cookie session refused', error);
+        } finally {
+            loading.hide();
+        }
+    }
+
+    async function loadExternalProviders(apiClient) {
+        const target = view.querySelector('.externalLoginProviders');
+        target.replaceChildren();
+        target.classList.add('hide');
+
+        try {
+            const providers = await getExternalLoginProviders(apiClient);
+            for (const provider of providers) {
+                const button = document.createElement('button');
+                button.setAttribute('is', 'emby-button');
+                button.type = 'button';
+                button.className = 'raised block externalLoginButton';
+                button.textContent = `${globalize.translate('ButtonSignIn')}: ${provider.displayName}`;
+                button.addEventListener('click', () => {
+                    const beginUrl = apiClient.getUrl(`/Auth/External/Begin/${encodeURIComponent(provider.id)}`, {
+                        appName: appHost.appName(),
+                        appVersion: appHost.appVersion(),
+                        deviceId: appHost.deviceId(),
+                        deviceName: appHost.deviceName()
+                    });
+                    window.location.assign(beginUrl);
+                });
+                target.appendChild(button);
+            }
+
+            if (providers.length) {
+                target.classList.remove('hide');
+            }
+        } catch (error) {
+            if (error?.status === 404) {
+                return;
+            }
+            const detail = error?.status ? `HTTP ${error.status}` : error?.code || error?.message || 'NO_RESPONSE';
+            showExternalLoginError(`External sign-in providers could not be loaded (${detail}).`);
+            console.error('[LoginPage] external provider discovery failed', error);
+        }
+    }
+
     function showVisualForm() {
         view.querySelector('.visualLoginForm').classList.remove('hide');
         view.querySelector('.manualLoginForm').classList.add('hide');
@@ -310,6 +388,16 @@ export default function (view, params) {
         }
 
         const apiClient = getApiClient();
+
+        if (params.extAuthError) {
+            showExternalLoginError(`External sign-in was refused (${params.extAuthError}). Use local sign-in or ask an administrator to check the provider.`);
+        }
+        if (params.extAuthResult) {
+            void finishExternalLogin(apiClient);
+            return;
+        }
+
+        void loadExternalProviders(apiClient);
 
         apiClient.getQuickConnect('Enabled')
             .then(enabled => {

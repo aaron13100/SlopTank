@@ -271,6 +271,7 @@ export default tseslint.config(
                 // intersection-observer
                 'IntersectionObserver',
                 // Core-js
+                'URL',
                 'Object.assign',
                 'Object.is',
                 'Object.setPrototypeOf',

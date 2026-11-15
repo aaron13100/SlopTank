@@ -1,3 +1,4 @@
+// SlopTank modification notice: added or changed by SlopTank on 2026-11-15.
 export function getFetchPromise(request) {
     const headers = request.headers || {};
 
@@ -10,6 +11,10 @@ export function getFetchPromise(request) {
         method: request.type,
         credentials: 'same-origin'
     };
+
+    if (request.redirect) {
+        fetchRequest.redirect = request.redirect;
+    }
 
     let contentType = request.contentType;
 

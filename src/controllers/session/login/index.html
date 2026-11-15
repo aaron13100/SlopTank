@@ -1,4 +1,4 @@
-<!-- SlopTank modification notice: added or changed by SlopTank on 2026-07-22, 2026-07-31, 2026-09-09, 2026-11-05, 2026-11-15. -->
+<!-- SlopTank modification notice: added or changed by SlopTank on 2026-07-22, 2026-07-31, 2026-09-09, 2026-10-13, 2026-11-05, 2026-11-15. -->
 <div id="loginPage" data-role="page" class="page standalonePage backdropPage" data-backbutton="false" data-backdroptype="splashscreen">
     <div class="sloptankLoginShell padded-left padded-right padded-bottom-page margin-auto-y">
         <img class="sloptankLoginBrand" src="../../../assets/img/branding/sloptank-wordmark.svg" alt="SlopTank" />
@@ -37,6 +37,9 @@
         </div>
 
         <div class="readOnlyContent" style="margin: .5em auto 1em;">
+            <div class="externalLoginError hide" role="alert"></div>
+            <div class="externalLoginProviders hide" aria-label="${HeaderPleaseSignIn}"></div>
+
             <button is="emby-button" type="button" class="raised cancel block btnManual">
                 <span>${ButtonManualLogin}</span>
             </button>
