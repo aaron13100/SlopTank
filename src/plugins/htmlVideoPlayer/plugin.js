@@ -408,6 +408,10 @@ export class HtmlVideoPlayer {
      * @type {any | null | undefined}
      */
     #currentSecondaryTrackEvents;
+    /** @type {(string | null | undefined)[]} */
+    #renderedSubtitleText = [ undefined, undefined ];
+    /** @type {number | undefined} */
+    #subtitleFrameCallbackId;
     /**
      * @type {string[] | undefined}
      */
@@ -1210,6 +1214,7 @@ export class HtmlVideoPlayer {
          * @type {HTMLMediaElement}
          */
         const elem = e.target;
+        this.stopSubtitleFrameUpdates(elem);
         this.destroyCustomTrack(elem);
         onEndedInternal(this, elem, this.onError);
     };
@@ -1399,6 +1404,7 @@ export class HtmlVideoPlayer {
                 this.onStartedAndNavigatedToOsd();
             }
         }
+        this.startSubtitleFrameUpdates(elem);
         Events.trigger(this, 'playing');
     };
 
@@ -1446,6 +1452,7 @@ export class HtmlVideoPlayer {
      * @private
      */
     onPause = () => {
+        this.stopSubtitleFrameUpdates(this.#mediaElement);
         Events.trigger(this, 'pause');
     };
 
@@ -1504,16 +1511,19 @@ export class HtmlVideoPlayer {
      */
     destroyCustomRenderedTrackElements(targetTrackIndex) {
         if (this.isPrimaryTrack(targetTrackIndex)) {
+            this.#renderedSubtitleText[PRIMARY_TEXT_TRACK_INDEX] = undefined;
             if (this.#videoSubtitlesElem) {
                 tryRemoveElement(this.#videoSubtitlesElem);
                 this.#videoSubtitlesElem = null;
             }
         } else if (this.isSecondaryTrack(targetTrackIndex)) {
+            this.#renderedSubtitleText[SECONDARY_TEXT_TRACK_INDEX] = undefined;
             if (this.#videoSecondarySubtitlesElem) {
                 tryRemoveElement(this.#videoSecondarySubtitlesElem);
                 this.#videoSecondarySubtitlesElem = null;
             }
         } else {
+            this.#renderedSubtitleText = [ undefined, undefined ];
             // destroy all
             const subtitlesContainer = this.#videoSubtitlesElem?.parentNode
                 || this.#videoSecondarySubtitlesElem?.parentNode;
@@ -1641,6 +1651,9 @@ export class HtmlVideoPlayer {
         this.destroyCustomRenderedTrackElements(targetTrackIndex);
         this.destroyNativeTracks(videoElement, targetTrackIndex);
         this.destroyStoredTrackInfo(targetTrackIndex);
+        if (!this.#currentTrackEvents && !this.#currentSecondaryTrackEvents) {
+            this.stopSubtitleFrameUpdates(videoElement);
+        }
 
         const destroyAssRenderer = index => {
             const renderer = this.#currentAssRenderers[index];
@@ -2273,6 +2286,7 @@ export class HtmlVideoPlayer {
             // inside Document PiP). Paint the cue at the parked playhead now
             // instead of waiting indefinitely for a future timeupdate.
             this.refreshSubtitleTextAtTime(videoElement.currentTime);
+            this.startSubtitleFrameUpdates(videoElement);
         }).catch((error) => {
             if (!this.isCurrentSubtitleRenderGeneration(targetTextTrackIndex, generation)) {
                 return;
@@ -2710,6 +2724,7 @@ export class HtmlVideoPlayer {
     updateSubtitleText(timeMs) {
         const allTrackEvents = [this.#currentTrackEvents, this.#currentSecondaryTrackEvents];
         const subtitleTextElements = [this.#videoSubtitlesElem, this.#videoSecondarySubtitlesElem];
+        let changed = false;
 
         for (let i = 0; i < allTrackEvents.length; i++) {
             const trackEvents = allTrackEvents[i];
@@ -2725,9 +2740,16 @@ export class HtmlVideoPlayer {
                     }
                 }
 
-                if (selectedTrackEvent?.Text) {
+                const text = selectedTrackEvent?.Text || null;
+                if (this.#renderedSubtitleText[i] === text) {
+                    continue;
+                }
+
+                this.#renderedSubtitleText[i] = text;
+                changed = true;
+                if (text) {
                     subtitleTextElement.innerHTML = DOMPurify.sanitize(
-                        normalizeTrackEventText(selectedTrackEvent.Text, true));
+                        normalizeTrackEventText(text, true));
                     subtitleTextElement.classList.remove('hide');
                 } else {
                     subtitleTextElement.classList.add('hide');
@@ -2735,8 +2757,44 @@ export class HtmlVideoPlayer {
             }
         }
 
-        if (this.#subtitleAppearancePreview) {
-            this.updateSubtitlePreviewLine();
+        if (changed) {
+            this.updateSecondarySubtitleLayout();
+            if (this.#subtitleAppearancePreview) {
+                this.updateSubtitlePreviewLine();
+            }
+        }
+    }
+
+    /** Refresh custom cues on decoded frames without changing the media clock. */
+    startSubtitleFrameUpdates(videoElement) {
+        if (!videoElement || videoElement !== this.#mediaElement || videoElement.paused
+            || (!this.#currentTrackEvents && !this.#currentSecondaryTrackEvents)
+            || this.#subtitleFrameCallbackId != null
+            || typeof videoElement.requestVideoFrameCallback !== 'function') {
+            return;
+        }
+
+        const callbackId = videoElement.requestVideoFrameCallback(() => {
+            if (this.#subtitleFrameCallbackId !== callbackId) {
+                return;
+            }
+
+            this.#subtitleFrameCallbackId = undefined;
+            if (videoElement !== this.#mediaElement || videoElement.paused) {
+                return;
+            }
+
+            this.refreshSubtitleTextAtTime(videoElement.currentTime);
+            this.startSubtitleFrameUpdates(videoElement);
+        });
+        this.#subtitleFrameCallbackId = callbackId;
+    }
+
+    /** Stop the custom-cue callback independently of the startup callback. */
+    stopSubtitleFrameUpdates(videoElement) {
+        if (this.#subtitleFrameCallbackId != null) {
+            videoElement?.cancelVideoFrameCallback?.(this.#subtitleFrameCallbackId);
+            this.#subtitleFrameCallbackId = undefined;
         }
     }
 
