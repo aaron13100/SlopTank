@@ -1,5 +1,5 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-07-18, 2026-07-19, 2026-07-24, 2026-07-31, 2026-08-01, 2026-08-09, 2026-08-12, 2026-09-02, 2026-09-09, 2026-09-14, 2026-09-15.
-import { test as base, expect } from '@playwright/test';
+// SlopTank modification notice: added or changed by SlopTank on 2026-07-18, 2026-07-19, 2026-07-24, 2026-07-31, 2026-08-01, 2026-08-09, 2026-08-12, 2026-09-02, 2026-09-09, 2026-09-14, 2026-09-15, 2026-09-29, 2026-10-01, 2026-11-04, 2026-11-15.
+import { test as base, expect, type Locator, type Page } from '@playwright/test';
 
 import permalinkGrammar from '../src/components/router/permalink-grammar-v1.json';
 
@@ -73,11 +73,8 @@ export function requireAssSubtitleItemId(): string {
 /**
  * Read the fixture id for a real TV episode that carries external provider ids.
  *
- * Permalink specs use this instead of `config.itemId` wherever a test has to
- * complete several permalink round trips, because permalink evidence hashes the
- * whole media file on every call: an episode-sized file keeps that cost from
- * dominating what the test is actually measuring, while still exercising the
- * external-id path for real.
+ * Permalink specs use this instead of `config.itemId` where they need a real
+ * episode with provider ids, while keeping the route's actual media behavior.
  *
  * @returns The configured episode item id.
  */
@@ -375,6 +372,20 @@ export async function parkOnCue(
 export const test = base.extend<{ config: E2eConfig }>({
     page: async ({ page }, use) => {
         await page.addInitScript(() => {
+            // Development-build chrome that never exists in production: the
+            // webpack dev-server error overlay, and the TanStack Query
+            // devtools badge (.tsqd-parent-container, a full-viewport SVG
+            // circle anchored bottom-right). The badge is invisible to the
+            // assertions but intercepts pointer events over the bottom-right
+            // corner of the OSD, where the fullscreen button lives (observed
+            // 2026-09-29: every click on .btnFullscreen was swallowed by its
+            // <circle>), and lands in screenshots as something a viewer of
+            // the real client never sees. Hidden through CSS rather than DOM
+            // removal: removing the node makes React re-mount the devtools
+            // forever, a mutation loop that starves the page under test.
+            const style = document.createElement('style');
+            style.textContent = '.tsqd-parent-container { display: none !important; }';
+            document.addEventListener('DOMContentLoaded', () => document.head.append(style), { once: true });
             const removeWebpackOverlay = () => {
                 document.querySelector('#webpack-dev-server-client-overlay')?.remove();
             };
@@ -593,6 +604,53 @@ export async function login(page: import('@playwright/test').Page, username: str
     } catch (cause) {
         throw await describeLoginFailure(page, cause as Error);
     }
+}
+
+/**
+ * Open the item's details page, press Play and wait until the video element
+ * is actually playing.
+ *
+ * @param page - Logged-in page.
+ * @param config - Item and server ids from the e2e config.
+ * @returns The player's video element.
+ */
+export async function startPlayback(page: Page, config: { itemId: string; serverId: string }): Promise<Locator> {
+    await page.goto(`/web/#/details?id=${config.itemId}&serverId=${config.serverId}`);
+    await page.locator('.mainDetailButtons .btnPlay:visible').click();
+    await page.waitForURL(VIDEO_ROUTE, { timeout: 60_000 });
+    const video = page.locator('video').first();
+    await expect(video).toBeVisible({ timeout: 20_000 });
+    await expect
+        .poll(async () => video.evaluate((el: HTMLVideoElement) => !el.paused && el.readyState >= 2), { timeout: 30_000 })
+        .toBe(true);
+    return video;
+}
+
+/**
+ * Select the English subtitle track from the OSD menu and park playback,
+ * paused, on a visible cue.
+ *
+ * @param page - Page with the player mounted.
+ * @param video - The player's video element.
+ */
+export async function selectEnglishAndPark(page: Page, video: Locator): Promise<void> {
+    await clickOsdControl(page, '.videoOsdBottom-maincontrols .btnSubtitles');
+    await page.locator('.actionSheetMenuItem', { hasText: 'English' }).first().click();
+    await parkOnCue(video, page.locator('.videoSubtitlesInner:not(.videoSubtitlesPreviewLine)'));
+}
+
+/**
+ * Press the OSD PiP button and return the Document PiP popup page.
+ *
+ * @param page - Page with the player mounted.
+ * @returns The popup that now hosts the video surface.
+ */
+export async function openDocumentPip(page: Page): Promise<Page> {
+    const pipPagePromise = page.context().waitForEvent('page');
+    await clickOsdControl(page, '.videoOsdBottom-maincontrols .btnPip');
+    const pip = await pipPagePromise;
+    await expect(pip.locator('.videoPlayerContainer video')).toBeVisible();
+    return pip;
 }
 
 export { expect };

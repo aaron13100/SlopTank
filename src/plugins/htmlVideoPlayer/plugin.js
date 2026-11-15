@@ -1,21 +1,10 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-03-12, 2026-07-18, 2026-07-19, 2026-07-22, 2026-07-23, 2026-07-24, 2026-07-25, 2026-07-26, 2026-07-31, 2026-08-09, 2026-08-29, 2026-09-08, 2026-09-09.
+// SlopTank modification notice: added or changed by SlopTank on 2026-03-12, 2026-07-18, 2026-07-19, 2026-07-22, 2026-07-23, 2026-07-24, 2026-07-25, 2026-07-26, 2026-07-31, 2026-08-09, 2026-08-29, 2026-09-08, 2026-09-09, 2026-09-27, 2026-09-30, 2026-10-01, 2026-10-07, 2026-10-08, 2026-10-13, 2026-10-16, 2026-11-01, 2026-11-05, 2026-11-15.
 import DOMPurify from 'dompurify';
 import debounce from 'lodash-es/debounce';
 import ResizeObserver from 'resize-observer-polyfill';
 import Screenfull from 'screenfull';
-import caveatFontUrl from '@fontsource/caveat/files/caveat-latin-400-normal.woff2';
-import caveatBoldFontUrl from '@fontsource/caveat/files/caveat-latin-700-normal.woff2';
-import cinzelFontUrl from '@fontsource/cinzel/files/cinzel-latin-400-normal.woff2';
-import cinzelBoldFontUrl from '@fontsource/cinzel/files/cinzel-latin-700-normal.woff2';
-import comicNeueFontUrl from '@fontsource/comic-neue/files/comic-neue-latin-400-normal.woff2';
-import comicNeueBoldFontUrl from '@fontsource/comic-neue/files/comic-neue-latin-700-normal.woff2';
-import courierPrimeFontUrl from '@fontsource/courier-prime/files/courier-prime-latin-400-normal.woff2';
-import courierPrimeBoldFontUrl from '@fontsource/courier-prime/files/courier-prime-latin-700-normal.woff2';
-import notoSerifFontUrl from '@fontsource/noto-serif/files/noto-serif-latin-400-normal.woff2';
-import notoSerifBoldFontUrl from '@fontsource/noto-serif/files/noto-serif-latin-700-normal.woff2';
-import robotoMonoFontUrl from '@fontsource/roboto-mono/files/roboto-mono-latin-400-normal.woff2';
-import robotoMonoBoldFontUrl from '@fontsource/roboto-mono/files/roboto-mono-latin-700-normal.woff2';
-
+import { ASS_USER_FONT_URLS, getAssContentWithAppearance } from './assAppearance';
+import { SubtitleBaseline } from './subtitleBaseline';
 import { useCustomSubtitles } from 'apps/stable/features/playback/utils/subtitleStyles';
 // Namespace import, not a default import: the module used to also export a
 // hand-written object re-listing its functions, and any function added without
@@ -62,6 +51,74 @@ import Events from '../../utils/events.ts';
 import { includesAny } from '../../utils/container.ts';
 import { isHls } from '../../utils/mediaSource.ts';
 import { loadDynamicModule } from 'utils/dynamicImport';
+import { copyDocumentStyles } from '../../utils/documentPipStyles';
+import {
+    completePlaybackStartupTrace,
+    failPlaybackStartupTrace,
+    recordPlaybackStartupTrace
+} from '../../components/playback/playbackStartupTrace';
+
+const startupTraceIdsByElement = new WeakMap();
+const startupTraceListeners = new WeakSet();
+const STARTUP_MEDIA_EVENTS = [
+    'loadstart', 'loadedmetadata', 'canplay', 'playing', 'waiting', 'stalled',
+    'seeked', 'error', 'abort'
+];
+
+function matchingVideoResourceTiming(element) {
+    try {
+        const currentSource = element.currentSrc?.split(/[?#]/, 1)[0];
+        const performanceApi = globalThis.performance;
+        const getEntriesByType = performanceApi?.['getEntriesByType'];
+        if (typeof getEntriesByType !== 'function') return {};
+        const entries = getEntriesByType.call(performanceApi, 'resource');
+        const entry = entries.slice(-100).reverse().find(resource => resource.name.split(/[?#]/, 1)[0] === currentSource);
+        return entry ? {
+            resourceDurationMs: Number.isFinite(entry.duration) ? entry.duration : undefined,
+            resourceTransferSize: Number.isFinite(entry.transferSize) ? entry.transferSize : undefined
+        } : {};
+    } catch {
+        return {};
+    }
+}
+
+function bindStartupTraceMediaEvents(element) {
+    if (startupTraceListeners.has(element)) return;
+    startupTraceListeners.add(element);
+    for (const eventName of STARTUP_MEDIA_EVENTS) {
+        element.addEventListener(eventName, () => {
+            const attemptId = startupTraceIdsByElement.get(element);
+            const fields = {
+                event: eventName,
+                requestKind: 'video',
+                httpStatus: 'unknown',
+                ...matchingVideoResourceTiming(element)
+            };
+            if (eventName === 'error' && Number.isInteger(element.error?.code)) {
+                fields.mediaErrorCode = element.error.code;
+            }
+            if (eventName === 'error' && element.error?.code > 1) {
+                failPlaybackStartupTrace(attemptId, 'error', fields);
+            } else {
+                recordPlaybackStartupTrace(attemptId, eventName, fields, element);
+            }
+        });
+    }
+}
+
+function tracePlayerOperation(attemptId, stage, operation) {
+    if (!attemptId) return Promise.resolve().then(operation);
+    recordPlaybackStartupTrace(attemptId, stage, { outcome: 'begin' });
+    return Promise.resolve().then(operation).then(result => {
+        recordPlaybackStartupTrace(attemptId, stage, { outcome: 'resolved' });
+        return result;
+    }, error => {
+        failPlaybackStartupTrace(attemptId, stage, {
+            httpStatus: Number.isInteger(error?.status) ? error.status : undefined
+        });
+        throw error;
+    });
+}
 
 /**
  * Returns resolved URL.
@@ -206,148 +263,6 @@ function normalizeTrackEventText(text, useHtml) {
     return useHtml ? result.replace(/\n/gi, '<br>') : result;
 }
 
-const ASS_FONT_FAMILIES = {
-    typewriter: 'Courier Prime',
-    print: 'Noto Serif',
-    console: 'Roboto Mono',
-    cursive: 'Caveat',
-    casual: 'Comic Neue',
-    smallcaps: 'Cinzel'
-};
-
-const ASS_USER_FONT_URLS = [
-    caveatFontUrl,
-    caveatBoldFontUrl,
-    cinzelFontUrl,
-    cinzelBoldFontUrl,
-    comicNeueFontUrl,
-    comicNeueBoldFontUrl,
-    courierPrimeFontUrl,
-    courierPrimeBoldFontUrl,
-    notoSerifFontUrl,
-    notoSerifBoldFontUrl,
-    robotoMonoFontUrl,
-    robotoMonoBoldFontUrl
-];
-
-/**
- * Apply user text overrides to an ASS event without touching any positioning,
- * animation, colour, or drawing commands. Inline font-size commands are
- * scaled from their authored value; explicit font/weight commands are
- * replaced by the user's current typography choices.
- * @param {string} text - Authored ASS event text.
- * @param {Object} appearance - Effective subtitle appearance.
- * @returns {string} Event text with appearance overrides applied.
- */
-function getAssEventTextWithAppearance(text, appearance) {
-    const multiplier = subtitleAppearanceHelper.getTextSizeMultiplier(appearance.textSize);
-    let result = text.replace(/\\fs(\d+(?:\.\d+)?)/gi, (match, value) =>
-        `\\fs${Math.round(Number(value) * multiplier * 100) / 100}`);
-    const fontName = ASS_FONT_FAMILIES[appearance.font];
-    const bold = appearance.textWeight === 'bold' ? 1 : 0;
-
-    if (fontName) {
-        result = result.replace(/\\fn[^\\}]*/gi, `\\fn${fontName}`);
-    }
-    result = result.replace(/\\b-?\d+/gi, `\\b${bold}`);
-
-    const overrides = [
-        fontName ? `\\fn${fontName}` : '',
-        `\\b${bold}`
-    ].join('');
-    return `{${overrides}}${result}`;
-}
-
-function splitAssFields(value, fieldCount) {
-    const fields = [];
-    let remainder = value;
-    for (let index = 1; index < fieldCount; index++) {
-        const separator = remainder.indexOf(',');
-        if (separator === -1) {
-            return null;
-        }
-        fields.push(remainder.slice(0, separator));
-        remainder = remainder.slice(separator + 1);
-    }
-    fields.push(remainder);
-    return fields;
-}
-
-/**
- * Override only ASS typography while retaining the complete authored
- * composition. Style alignments/margins and event-level positioning,
- * animations, colours, drawings, and timing pass through byte-for-byte.
- * @param {string} content - Authored ASS/SSA document.
- * @param {Object} appearance - Effective subtitle appearance.
- * @returns {string} ASS/SSA document ready for libass.
- */
-function getAssContentWithAppearance(content, appearance) {
-    const multiplier = subtitleAppearanceHelper.getTextSizeMultiplier(appearance.textSize);
-    const fontName = ASS_FONT_FAMILIES[appearance.font];
-    const bold = appearance.textWeight === 'bold' ? '-1' : '0';
-    let section = '';
-    let format = [];
-
-    return content.split(/\r?\n/).map(line => {
-        const trimmedLine = line.trim();
-        if (trimmedLine.startsWith('[') && trimmedLine.endsWith(']')) {
-            section = trimmedLine.slice(1, -1).toLowerCase();
-            format = [];
-            return line;
-        }
-
-        const colonIndex = line.indexOf(':');
-        const lineKey = colonIndex === -1 ?
-            '' :
-            line.slice(0, colonIndex).trim().toLowerCase();
-        const lineValue = colonIndex === -1 ?
-            '' :
-            line.slice(colonIndex + 1).trimStart();
-
-        if (lineKey === 'format') {
-            format = lineValue.split(',').map(field => field.trim().toLowerCase());
-            return line;
-        }
-
-        if ((section === 'v4+ styles' || section === 'v4 styles') && lineKey === 'style' && format.length) {
-            const fields = splitAssFields(lineValue, format.length);
-            if (!fields) {
-                return line;
-            }
-            const fontSizeIndex = format.indexOf('fontsize');
-            const fontNameIndex = format.indexOf('fontname');
-            const boldIndex = format.indexOf('bold');
-            if (fontSizeIndex !== -1) {
-                const authoredSize = Number(fields[fontSizeIndex]);
-                if (Number.isFinite(authoredSize)) {
-                    fields[fontSizeIndex] = String(
-                        Math.round(authoredSize * multiplier * 100) / 100
-                    );
-                }
-            }
-            if (fontName && fontNameIndex !== -1) {
-                fields[fontNameIndex] = fontName;
-            }
-            if (boldIndex !== -1) {
-                fields[boldIndex] = bold;
-            }
-            return `${line.slice(0, colonIndex + 1)} ${fields.join(',')}`;
-        }
-
-        if (section === 'events' && lineKey === 'dialogue' && format.length) {
-            const fields = splitAssFields(lineValue, format.length);
-            const textIndex = format.indexOf('text');
-            if (!fields || textIndex === -1) {
-                return line;
-            }
-            fields[textIndex] = getAssEventTextWithAppearance(fields[textIndex], appearance);
-            return `${line.slice(0, colonIndex + 1)} ${fields.join(',')}`;
-        }
-
-        return line;
-    }).join('\n');
-}
-
 function getTextTrackUrl(track, item, format) {
     if (itemHelper.isLocalItem(item) && track.Path) {
         return track.Path;
@@ -419,6 +334,13 @@ export class HtmlVideoPlayer {
      * @type {Object | null}
      */
     #documentPictureInPictureAppearanceOverlay = null;
+    /**
+     * Per-PiP-session appearance settings. Adjustments in the PiP panel are
+     * previews for the current playback session and must not replace the
+     * user's normal saved preferences.
+     * @type {Object | null}
+     */
+    #documentPictureInPictureAppearanceSettings = null;
     /**
      * @type {boolean | null}
      */
@@ -498,13 +420,11 @@ export class HtmlVideoPlayer {
      * @type {ResizeObserver | null | undefined}
      */
     #subtitleResizeObserver;
-    /**
-     * Last valid proportional subtitle baseline measured from the rendered
-     * video height. Native ::cue rules consume the concrete pixel value
-     * because not every browser caption compositor resolves CSS variables.
-     * @type {number | null}
-     */
-    #subtitleFontSize = null;
+    /** Shared subtitle baseline every renderer scales by; see ./subtitleBaseline. */
+    #subtitleBaseline = new SubtitleBaseline({
+        getVideoHeight: () => this.#mediaElement?.clientHeight,
+        onChange: () => this.applySubtitleBaseline()
+    });
     /**
      * Monotonic render generation per target text track (primary, secondary).
      * Bumped when a track (re)selection or teardown starts; every async
@@ -688,6 +608,7 @@ export class HtmlVideoPlayer {
     }
 
     async play(options) {
+        const startupTraceId = options.startupTraceId;
         this.#started = false;
         this.#timeUpdated = false;
         this.#firstVideoFramePresented = false;
@@ -701,11 +622,15 @@ export class HtmlVideoPlayer {
         // survive into the next item.
         this.clearSubtitleAppearancePreview();
 
-        const elem = await this.createMediaElement(options);
+        const elem = await tracePlayerOperation(startupTraceId, 'create-media-element', () => this.createMediaElement(options));
+        if (elem) {
+            startupTraceIdsByElement.set(elem, startupTraceId);
+            bindStartupTraceMediaEvents(elem);
+        }
         this.#applyAspectRatio(options.aspectRatio || this.getAspectRatio());
 
-        await this.updateVideoUrl(options);
-        return this.setCurrentSrc(elem, options);
+        await tracePlayerOperation(startupTraceId, 'update-video-url', () => this.updateVideoUrl(options));
+        return tracePlayerOperation(startupTraceId, 'set-current-src', () => this.setCurrentSrc(elem, options));
     }
 
     /**
@@ -897,15 +822,27 @@ export class HtmlVideoPlayer {
         }
     }
 
-    setSubtitleOffset = debounce(this._setSubtitleOffset, 100);
+    setSubtitleOffset = debounce((offset) => {
+        // A caller can still hold this player after stop while the video
+        // controller tears down its subtitle-sync overlay. Do not schedule
+        // stale offset work against a completed playback.
+        if (this._currentPlayOptions) {
+            this._setSubtitleOffset(offset);
+        }
+    }, 100);
 
     /**
      * @private
      */
     _setSubtitleOffset(offset) {
+        const currentPlayOptions = this._currentPlayOptions;
+        if (!currentPlayOptions) {
+            return;
+        }
+
         const offsetValue = parseFloat(offset);
         const appliedTrackIndices = new Set();
-        const transcodingOffset = (this._currentPlayOptions.transcodingOffsetTicks || 0) / 10000000;
+        const transcodingOffset = (currentPlayOptions.transcodingOffsetTicks || 0) / 10000000;
 
         this.#currentAssRenderers.forEach((renderer, index) => {
             if (!renderer) {
@@ -1179,7 +1116,7 @@ export class HtmlVideoPlayer {
         }
     }
 
-    stop(destroyPlayer) {
+    stop(destroyPlayer, options) {
         const elem = this.#mediaElement;
         const src = this.#currentSrc;
 
@@ -1194,13 +1131,13 @@ export class HtmlVideoPlayer {
         this.destroyCustomTrack(elem);
 
         if (destroyPlayer) {
-            this.destroy();
+            this.destroy(options);
         }
 
         return Promise.resolve();
     }
 
-    destroy() {
+    destroy(options) {
         this.setSubtitleOffset.cancel();
         this.clearSubtitleAppearancePreview();
         this.exitDocumentPictureInPicture();
@@ -1248,6 +1185,12 @@ export class HtmlVideoPlayer {
         if (dlg) {
             this.#videoDialog = null;
             dlg.parentNode.removeChild(dlg);
+        }
+
+        // Document fullscreen belongs to the continuing video session, not
+        // the player being replaced. Do not request it if it was not active.
+        if (options?.preserveFullscreen) {
+            return;
         }
 
         if (Screenfull.isEnabled) {
@@ -1362,6 +1305,7 @@ export class HtmlVideoPlayer {
             this.#firstVideoFramePresented = true;
             this.#videoFrameCallbackId = undefined;
             Events.trigger(this, 'firstvideoframe');
+            completePlaybackStartupTrace(startupTraceIdsByElement.get(elem), 'firstvideoframe', elem);
         };
 
         if (typeof elem.requestVideoFrameCallback === 'function') {
@@ -1401,9 +1345,11 @@ export class HtmlVideoPlayer {
                 if (elem.seeking) {
                     elem.addEventListener('seeked', () => {
                         Events.trigger(this, 'videoready');
+                        completePlaybackStartupTrace(startupTraceIdsByElement.get(elem), 'videoready', elem);
                     }, { once: true });
                 } else {
                     Events.trigger(this, 'videoready');
+                    completePlaybackStartupTrace(startupTraceIdsByElement.get(elem), 'videoready', elem);
                 }
             }
         };
@@ -2026,15 +1972,14 @@ export class HtmlVideoPlayer {
         }
 
         const appearance = this.getEffectiveAppearanceSettings();
-        const multiplier = subtitleAppearanceHelper.getTextSizeMultiplier(appearance.textSize);
         const appearanceKey = JSON.stringify([
-            multiplier,
+            subtitleAppearanceHelper.getTextSizeMultiplier(appearance.textSize) * this.#subtitleBaseline.boost,
             appearance.font || '',
             appearance.textWeight || 'normal'
         ]);
         if (state.appearanceKey !== appearanceKey) {
             state.appearanceKey = appearanceKey;
-            renderer.setTrack(getAssContentWithAppearance(state.content, appearance));
+            renderer.setTrack(getAssContentWithAppearance(state.content, appearance, this.#subtitleBaseline.boost));
         }
 
         this.setAssRendererVerticalPosition(renderer);
@@ -2162,7 +2107,7 @@ export class HtmlVideoPlayer {
             return;
         }
 
-        const gap = Math.max(6, (this.#subtitleFontSize || videoBounds.height * 0.045) * 0.3);
+        const gap = Math.max(6, (this.#subtitleBaseline.fontSize || videoBounds.height * 0.045) * 0.3);
         const offset = subtitleAppearanceHelper.getSecondarySubtitleOffset(
             primaryBounds,
             secondaryBounds,
@@ -2606,30 +2551,30 @@ export class HtmlVideoPlayer {
             this.#subtitleResizeObserver.disconnect();
         }
 
-        const applyVideoHeight = videoHeight => {
-            const fontSize = subtitleAppearanceHelper.getSubtitleFontSize(videoHeight);
-            if (fontSize !== null) {
-                this.#subtitleFontSize = fontSize;
-                this.#videoDialog?.style.setProperty('--subtitle-font-size', `${fontSize}px`);
-                this.#currentAssRenderers.forEach(renderer => {
-                    if (renderer) {
-                        this.applyAssRendererAppearance(renderer);
-                    }
-                });
-                // Native cues receive a concrete pixel value, so their rule
-                // must be regenerated when the rendered video height changes.
-                this.setCueAppearance();
-            }
-        };
-
         this.#subtitleResizeObserver = new ResizeObserver(entries => {
             const videoEntry = entries.find(entry => entry.target === videoElement);
             if (videoEntry) {
-                applyVideoHeight(videoEntry.contentRect.height);
+                this.#subtitleBaseline.setVideoHeight(videoEntry.contentRect.height);
             }
         });
         this.#subtitleResizeObserver.observe(videoElement);
-        applyVideoHeight(videoElement.getBoundingClientRect().height);
+        this.#subtitleBaseline.setVideoHeight(videoElement.clientHeight);
+    }
+
+    /**
+     * Publish the shared subtitle baseline to every renderer: the CSS
+     * variable for DOM cues, libass, and the concrete pixel value native
+     * ::cue rules need (not every caption compositor resolves variables).
+     * @private
+     */
+    applySubtitleBaseline() {
+        this.#videoDialog?.style.setProperty('--subtitle-font-size', `${this.#subtitleBaseline.fontSize}px`);
+        this.#currentAssRenderers.forEach(renderer => {
+            if (renderer) {
+                this.applyAssRendererAppearance(renderer);
+            }
+        });
+        this.setCueAppearance();
     }
 
     /**
@@ -2658,7 +2603,7 @@ export class HtmlVideoPlayer {
             subtitleAppearanceHelper.getStyles(
                 this.getEffectiveAppearanceSettings(),
                 false,
-                this.#subtitleFontSize
+                this.#subtitleBaseline.fontSize
             ),
             '.htmlvideoplayer'
         );
@@ -2943,6 +2888,7 @@ export class HtmlVideoPlayer {
                 videoElement.addEventListener('click', this.onClick);
                 videoElement.addEventListener('dblclick', this.onDblClick);
                 videoElement.addEventListener('waiting', this.onWaiting);
+                bindStartupTraceMediaEvents(videoElement);
                 if (options.backdropUrl) {
                     videoElement.poster = options.backdropUrl;
                 }
@@ -2996,6 +2942,7 @@ export class HtmlVideoPlayer {
             const videoElement = dlg.querySelector('video');
             this.#videoDialog = dlg;
             this.#mediaElement = videoElement;
+            bindStartupTraceMediaEvents(videoElement);
             this.observeSubtitleSize(videoElement);
             if (options.backdropUrl) {
                 // update backdrop image
@@ -3096,6 +3043,14 @@ export class HtmlVideoPlayer {
         const mediaElement = this.#mediaElement;
         if (mediaElement) {
             if (val != null) {
+                const duration = mediaElement.duration;
+                if (Number.isFinite(duration) && duration > 0 && val / 1000 >= duration) {
+                    // A terminal seek need not emit ended. Preserve the final
+                    // position before the normal completion path resets the source.
+                    this.#currentTime = duration;
+                    this.stop(false);
+                    return;
+                }
                 mediaElement.currentTime = val / 1000;
                 return;
             }
@@ -3143,19 +3098,7 @@ export class HtmlVideoPlayer {
      * @param {Document} targetDocument - PiP document receiving the player.
      */
     copyDocumentPictureInPictureStyles(targetDocument) {
-        targetDocument.querySelectorAll('[data-sloptank-pip-style]')
-            .forEach(element => {
-                element.remove();
-            });
-
-        for (const source of document.querySelectorAll('link[rel="stylesheet"], style')) {
-            const copy = source.cloneNode(true);
-            copy.setAttribute('data-sloptank-pip-style', '');
-            if (source instanceof HTMLLinkElement && copy instanceof HTMLLinkElement) {
-                copy.href = source.href;
-            }
-            targetDocument.head.appendChild(copy);
-        }
+        copyDocumentStyles(document, targetDocument);
 
         const baseStyle = targetDocument.createElement('style');
         baseStyle.setAttribute('data-sloptank-pip-style', '');
@@ -3195,6 +3138,46 @@ export class HtmlVideoPlayer {
             }
         `;
         targetDocument.head.appendChild(baseStyle);
+    }
+
+    /**
+     * Scope a subtitle appearance settings adapter to the surface that will
+     * host the panel. While Document PiP is open every panel is hosted in the
+     * PiP window (see getSubtitleAppearanceOverlayHost), so every panel, no
+     * matter which control opened it, gets a per-PiP-session in-memory adapter:
+     * adjustments are temporary previews and never replace the durable
+     * preference. Outside PiP the returned adapter delegates to the durable one.
+     * @param {Object} durableSettings - Durable adapter
+     * (getSubtitleAppearanceSettings / setSubtitleAppearanceSettings).
+     * @returns {Object} Adapter the panel must read and write through.
+     */
+    scopeSubtitleAppearanceSettings(durableSettings) {
+        // Resolved per call, not once: a panel opened while PiP is open may
+        // outlive the PiP window, and after exit it must persist normally.
+        const pipSessionSettings = () => {
+            if (!this.#documentPictureInPictureWindow) {
+                return null;
+            }
+            this.#documentPictureInPictureAppearanceSettings ??= {
+                ...durableSettings.getSubtitleAppearanceSettings()
+            };
+            return this.#documentPictureInPictureAppearanceSettings;
+        };
+
+        return {
+            getSubtitleAppearanceSettings: () => {
+                const session = pipSessionSettings();
+                return session ? { ...session } : durableSettings.getSubtitleAppearanceSettings();
+            },
+            setSubtitleAppearanceSettings: value => {
+                const session = pipSessionSettings();
+                if (session) {
+                    Object.assign(session, value);
+                } else {
+                    durableSettings.setSubtitleAppearanceSettings(value);
+                }
+            }
+        };
     }
 
     /**
@@ -3249,12 +3232,10 @@ export class HtmlVideoPlayer {
         }
 
         this.#documentPictureInPictureWindow = pipWindow;
-        this.#documentPictureInPictureRestorePoint = {
-            parent: videoDialog.parentNode,
-            nextSibling: videoDialog.nextSibling
-        };
+        this.#documentPictureInPictureRestorePoint = { parent: videoDialog.parentNode, nextSibling: videoDialog.nextSibling };
         this.copyDocumentPictureInPictureStyles(pipWindow.document);
         pipWindow.document.body.appendChild(videoDialog);
+        this.#subtitleBaseline.enterPip(pipWindow);
         this.#documentPictureInPictureOriginalVideoControls = video.controls;
         video.controls = true;
 
@@ -3296,10 +3277,7 @@ export class HtmlVideoPlayer {
         const video = this.#mediaElement;
 
         if (pipWindow && this.#documentPictureInPicturePageHideHandler) {
-            pipWindow.removeEventListener(
-                'pagehide',
-                this.#documentPictureInPicturePageHideHandler
-            );
+            pipWindow.removeEventListener('pagehide', this.#documentPictureInPicturePageHideHandler);
         }
 
         this.#documentPictureInPictureWindow = null;
@@ -3307,13 +3285,13 @@ export class HtmlVideoPlayer {
         this.#documentPictureInPicturePageHideHandler = null;
         this.#documentPictureInPictureAppearanceOverlay?.destroy();
         this.#documentPictureInPictureAppearanceOverlay = null;
+        this.#documentPictureInPictureAppearanceSettings = null;
         this.#documentPictureInPictureAppearanceButton?.remove();
         this.#documentPictureInPictureAppearanceButton = null;
         if (video && this.#documentPictureInPictureOriginalVideoControls != null) {
             video.controls = this.#documentPictureInPictureOriginalVideoControls;
         }
         this.#documentPictureInPictureOriginalVideoControls = null;
-
         if (videoDialog && restorePoint?.parent) {
             const nextSibling = restorePoint.nextSibling
                 && Array.from(restorePoint.parent.childNodes).includes(restorePoint.nextSibling) ?
@@ -3321,6 +3299,7 @@ export class HtmlVideoPlayer {
                 null;
             restorePoint.parent.insertBefore(videoDialog, nextSibling);
         }
+        this.#subtitleBaseline.exitPip();
     }
 
     /**

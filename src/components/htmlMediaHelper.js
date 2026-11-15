@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-07-23, 2026-07-24, 2026-08-01, 2026-09-09.
+// SlopTank modification notice: added or changed by SlopTank on 2026-07-23, 2026-07-24, 2026-08-01, 2026-09-09, 2026-09-24, 2026-09-27, 2026-10-07, 2026-10-08, 2026-11-15.
 import appSettings from '../scripts/settings/appSettings' ;
 import browser from '../scripts/browser';
 import Events from '../utils/events.ts';
@@ -133,6 +133,9 @@ function setCurrentTimeIfNeeded(element, seconds) {
     }
 }
 
+/** Bounds seekOnPlaybackStart's deferred retry loop (see its own comment). */
+const MAX_DEFERRED_SEEK_ATTEMPTS = 20;
+
 export function seekOnPlaybackStart(instance, element, ticks, onMediaReady) {
     const seconds = (ticks || 0) / 10000000;
 
@@ -146,19 +149,60 @@ export function seekOnPlaybackStart(instance, element, ticks, onMediaReady) {
             if (onMediaReady) onMediaReady();
         } else {
             // update video player position when media is ready to be sought
-            const events = ['durationchange', 'loadeddata', 'play', 'loadedmetadata'];
+            let attempts = 0;
+            let finished = false;
+            // 'timeupdate' and 'seeked' are watched in addition to the
+            // metadata-arrival events below for two reasons found by
+            // fault-injection testing (c273, t_260922_231151_281 followup,
+            // see htmlMediaHelper.test.js):
+            //  1. This function is invoked from the real call sites
+            //     (htmlVideoPlayer/plugin.js's onCanPlay/onPlaying) only
+            //     after 'durationchange', 'loadedmetadata' and 'loadeddata'
+            //     have each already fired once for this load -- none of the
+            //     three fires again. If duration genuinely is not knowable
+            //     until later (e.g. a moov atom needing more of the file),
+            //     nothing in the original list could ever catch it.
+            //  2. A currentTime write can be silently declined by the
+            //     element (a seek target outside the current seekable
+            //     range) instead of throwing or queuing it; retrying on the
+            //     next recurring event, rather than trusting the first
+            //     write and tearing listeners down immediately, is what
+            //     actually lands the seek once more data has buffered.
+            // 'timeupdate' fires repeatedly once playback is under way
+            // regardless of when this function was called, closing both
+            // gaps; MAX_DEFERRED_SEEK_ATTEMPTS bounds the retry so a
+            // genuinely unreachable target (duration wrong, position past
+            // the real end of the file) cannot hang onMediaReady forever --
+            // callers gate hiding the "Preparing" OSD state on it.
+            const events = ['durationchange', 'loadeddata', 'play', 'loadedmetadata', 'timeupdate', 'seeked'];
+            const finish = function() {
+                finished = true;
+                events.forEach(name => {
+                    element.removeEventListener(name, onMediaChange);
+                });
+                if (onMediaReady) onMediaReady();
+            };
             const onMediaChange = function(e) {
-                if (element.currentTime === 0 && element.duration >= seconds) {
-                    // seek only when video position is exactly zero,
-                    // as this is true only if video hasn't started yet or
-                    // user rewound to the very beginning
-                    // (but rewinding cannot happen as the first event with media of non-empty duration)
-                    console.debug(`seeking to ${seconds} on ${e.type} event`);
-                    setCurrentTimeIfNeeded(element, seconds);
-                    events.forEach(name => {
-                        element.removeEventListener(name, onMediaChange);
-                    });
-                    if (onMediaReady) onMediaReady();
+                if (finished || element.duration < seconds) {
+                    return;
+                }
+
+                if (Math.abs((element.currentTime || 0) - seconds) < 1) {
+                    // Already landed, whether from this function's own
+                    // earlier attempt or otherwise -- done.
+                    finish();
+                    return;
+                }
+
+                attempts += 1;
+                console.debug(`seeking to ${seconds} on ${e.type} event (attempt ${attempts})`);
+                setCurrentTimeIfNeeded(element, seconds);
+
+                if (Math.abs((element.currentTime || 0) - seconds) < 1) {
+                    finish();
+                } else if (attempts >= MAX_DEFERRED_SEEK_ATTEMPTS) {
+                    console.error(`seekOnPlaybackStart: gave up seeking to ${seconds}s after ${attempts} attempts; landed at ${element.currentTime}`);
+                    finish();
                 }
             };
             events.forEach(name => {
@@ -374,6 +418,10 @@ export function bindEventsToHlsPlayer(instance, hls, elem, onErrorFn, resolve, r
 }
 
 export function onEndedInternal(instance, elem, onErrorFn) {
+    // A video player can have debounced subtitle-offset work queued while
+    // tracks are initializing. Cancel it before clearing the playback options
+    // that the callback consumes. Other player types do not define this API.
+    instance.setSubtitleOffset?.cancel?.();
     elem.removeEventListener('error', onErrorFn);
 
     resetSrc(elem);

@@ -1,3 +1,4 @@
+// SlopTank modification notice: added or changed by SlopTank on 2026-10-06, 2026-10-07, 2026-11-15.
 import { LegacyRoute } from '../../../../components/router/LegacyRoute';
 
 export const LEGACY_USER_ROUTES: LegacyRoute[] = [
@@ -36,6 +37,12 @@ export const LEGACY_USER_ROUTES: LegacyRoute[] = [
         pageProps: {
             controller: 'user/controls/index',
             view: 'user/controls/index.html'
+        }
+    }, {
+        path: 'watchlist',
+        pageProps: {
+            controller: 'watchlist/watchlist',
+            view: 'watchlist/watchlist.html'
         }
     }, {
         path: 'mypreferencesdisplay',

@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-08-03, 2026-08-11, 2026-08-12, 2026-09-08, 2026-09-09.
+// SlopTank modification notice: added or changed by SlopTank on 2026-08-03, 2026-08-11, 2026-08-12, 2026-09-08, 2026-09-09, 2026-09-23, 2026-11-01, 2026-11-15.
 import { Action } from 'history';
 import { FunctionComponent, useEffect } from 'react';
 import { useLocation, useNavigationType } from 'react-router-dom';
@@ -11,6 +11,7 @@ import { AppType } from 'constants/appType';
 import { useVideoOsdPresence } from 'hooks/useVideoOsdPresence';
 import { setRouteSearchOverride } from 'utils/url';
 import { loadDynamicModule } from 'utils/dynamicImport';
+import { prefetchVideoController } from './prefetchVideoController';
 
 /** The view type every route that mounts the video player already declares. */
 const VIDEO_OSD_VIEW_TYPE = 'video-osd';
@@ -42,7 +43,7 @@ interface ViewOptions {
     }
 }
 
-const importController = (
+export const importController = (
     appType: AppType,
     controller: string,
     view: string
@@ -123,6 +124,13 @@ const ViewManagerPage: FunctionComponent<ViewManagerPageProps> = ({
     // soon as playback gained a second URL (2026-08-12).
     useVideoOsdPresence(type === VIDEO_OSD_VIEW_TYPE);
 
+    // Warm the video player controller while the details page (the only
+    // route Play is clicked from) is on screen, so the click-to-video-element
+    // phase is not also paying for a cold chunk fetch and module evaluation.
+    useEffect(() => {
+        prefetchVideoController(appType, controller, importController);
+    }, [ appType, controller ]);
+
     // Flattened to a string BEFORE the dependency list, never compared as an
     // object. Callers build these per render (PermalinkRedirectPage returns a
     // fresh URLSearchParams every time), so depending on the object identity
@@ -152,9 +160,9 @@ const ViewManagerPage: FunctionComponent<ViewManagerPageProps> = ({
                 }
             };
 
-            // A route change that is only a re-spelling of the URL already on
-            // screen -- a GUID route replaced by the canonical permalink for
-            // the very item it is showing -- must not rebuild the view.
+            // A route change handed off to the view already on screen -- a
+            // canonical permalink or the next item in the mounted player --
+            // must not rebuild the view.
             // viewContainer.loadView dispatches `viewbeforehide` on the
             // outgoing view, and the video OSD stops playback on that event,
             // so tidying the address bar would end the movie.

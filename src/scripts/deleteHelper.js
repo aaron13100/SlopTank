@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-09-14, 2026-09-15.
+// SlopTank modification notice: added or changed by SlopTank on 2026-09-14, 2026-09-15, 2026-10-02, 2026-10-14, 2026-10-16, 2026-11-04, 2026-11-15.
 
 import { BaseItemKind } from '@jellyfin/sdk/lib/generated-client/models/base-item-kind';
 
@@ -52,12 +52,9 @@ function getDeletionConfirmContent(item) {
 /**
  * Extracts the server's real refusal reason from a delete rejection.
  *
- * The server answers a refused delete with a typed ProblemDetails body whose
- * title is the refusal code (for example "content-mismatch" when the
- * permalink capsule no longer matches the file). Asserting a permissions
- * cause the server never stated sent the owner checking folder write access
- * for a fence that has nothing to do with it. Pure: takes the rejection,
- * returns a suffix; the caller composes it after the translated framing.
+ * The server answers a refused delete with its ProblemDetails body. Preserve
+ * that actual reason instead of guessing at the cause. Pure: takes the
+ * rejection, returns a suffix; the caller composes it after translated text.
  *
  * @param {Error|Response|null} err - The rejection from the api client.
  * @returns {Promise<string>} The parenthesized reason, or '' when nothing
@@ -70,18 +67,25 @@ export function deleteErrorSuffix(err) {
                 return err.text().then(function (bodyText) {
                     try {
                         const parsed = JSON.parse(bodyText);
+                        // ASP.NET's Unauthorized("msg") and friends answer with a
+                        // bare JSON string; it is the server's stated reason, so
+                        // treat it exactly like the plain-text branch below.
+                        if (typeof parsed === 'string' && parsed) {
+                            return ` (${parsed.slice(0, 300)})`;
+                        }
+
                         const code = parsed && parsed.title;
                         const detail = parsed && parsed.detail;
                         if (code || detail) {
                             return ` (${[code, detail].filter(Boolean).join(': ')})`;
                         }
-                    } catch (e) {
+                    } catch {
                         if (bodyText) {
                             return ` (${String(bodyText).slice(0, 300)})`;
                         }
                     }
 
-                    return err && err.status ? ` (HTTP ${err.status})` : '';
+                    return err.status ? ` (HTTP ${err.status})` : '';
                 });
             }
 
@@ -97,14 +101,34 @@ export function deleteErrorSuffix(err) {
 }
 
 /**
+ * Translation keys for the delete-failure framing, by what was being deleted.
+ *
+ * The legacy ErrorDeletingItem / ErrorDeletingLyrics keys still carry a
+ * "check write access to the media folder" guess in the translated locales,
+ * so the framing resolves through keys only en-us defines; every other
+ * locale falls back to the en-us text until it is translated afresh.
+ */
+export const DELETE_FAILURE_MESSAGE_KEYS = Object.freeze({
+    item: 'DeleteItemFailedServerReason',
+    lyrics: 'DeleteLyricsFailedServerReason'
+});
+
+/**
  * Composes the full user-facing delete failure text.
  *
  * @param {Error|Response|null} err - The rejection from the api client.
+ * @param {string} [kind='item'] - A key of DELETE_FAILURE_MESSAGE_KEYS.
  * @returns {Promise<string>} The composed alert text.
+ * @throws {TypeError} When kind is not a key of DELETE_FAILURE_MESSAGE_KEYS.
  */
-export function describeDeleteError(err) {
+export function describeDeleteError(err, kind = 'item') {
+    if (!Object.prototype.hasOwnProperty.call(DELETE_FAILURE_MESSAGE_KEYS, kind)) {
+        throw new TypeError(`Unknown delete failure kind '${kind}'`);
+    }
+
+    const key = DELETE_FAILURE_MESSAGE_KEYS[kind];
     return deleteErrorSuffix(err).then(function (suffix) {
-        return globalize.translate('ErrorDeletingItem') + suffix;
+        return globalize.translate(key) + suffix;
     });
 }
 
@@ -151,7 +175,7 @@ export function deleteLyrics (item) {
                 return Promise.reject(err);
             };
 
-            return describeDeleteError(err).then(function (text) {
+            return describeDeleteError(err, 'lyrics').then(function (text) {
                 return alertText(text).then(result, result);
             });
         });

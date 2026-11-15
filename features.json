@@ -1,6 +1,68 @@
 {
   "features": [
     {
+      "id": "video.persistent_title",
+      "title": "Now-playing title label that tracks the player controls",
+      "description": "The now-playing title is on screen only while the player controls are visible, windowed and full screen, follows episode transitions, and never lingers after playback ends.",
+      "owner": "web-client",
+      "kind": "user-action",
+      "files": [
+        "src/controllers/playback/video/PersistentTitleControl.js",
+        "e2e/video-persistent-title.spec.ts"
+      ],
+      "added": "2026-09-12",
+      "paths": [
+        {
+          "id": "video.persistent_title.tracks_osd_visibility",
+          "type": "happy",
+          "requiredAssertions": [
+            "label_visible_while_controls_shown",
+            "label_hidden_after_controls_auto_hide",
+            "label_returns_with_controls"
+          ]
+        },
+        {
+          "id": "video.persistent_title.tracks_osd_visibility_fullscreen",
+          "type": "happy",
+          "requiredAssertions": [
+            "label_hidden_in_fullscreen_with_controls_hidden",
+            "label_returns_with_controls_in_fullscreen"
+          ]
+        },
+        {
+          "id": "video.persistent_title.episode_string_and_episode_transition",
+          "type": "happy",
+          "requiredAssertions": [
+            "label_names_series_season_episode",
+            "label_follows_next_episode"
+          ]
+        },
+        {
+          "id": "video.persistent_title.gone_when_playback_ends",
+          "type": "happy",
+          "requiredAssertions": [
+            "label_absent_after_natural_end"
+          ]
+        },
+        {
+          "id": "video.persistent_title.transition_clears_previous_title",
+          "type": "unhappy",
+          "failureClass": "domain",
+          "requiredAssertions": [
+            "previous_title_replaced_by_next"
+          ]
+        },
+        {
+          "id": "video.persistent_title.outlives_controls",
+          "type": "unhappy",
+          "failureClass": "domain",
+          "requiredAssertions": [
+            "label_hidden_when_controls_hide_in_windowed_and_fullscreen"
+          ]
+        }
+      ]
+    },
+    {
       "id": "video.permalink",
       "title": "Durable video permalink URL",
       "description": "The video playback URL becomes a durable, shareable link that survives a reload and resumes playback instead of bouncing home.",
@@ -356,6 +418,20 @@
           ]
         },
         {
+          "id": "subtitle_controls.track_menu.single_renderer_in_document_pip",
+          "type": "happy",
+          "requiredAssertions": [
+            "exactly_one_renderer_before_during_and_after_document_pip"
+          ]
+        },
+        {
+          "id": "subtitle_controls.track_menu.single_renderer_in_video_pip",
+          "type": "happy",
+          "requiredAssertions": [
+            "exactly_one_renderer_before_during_and_after_video_pip"
+          ]
+        },
+        {
           "id": "subtitle_controls.track_menu.ass_authored_layout_live_appearance_secondary_and_offset",
           "type": "happy",
           "requiredAssertions": [
@@ -375,11 +451,12 @@
           ]
         },
         {
-          "id": "subtitle_controls.track_menu.no_subtitle_enabled.offset_explains_itself",
+          "id": "subtitle_controls.track_menu.no_subtitle_enabled.offset_entry_hidden",
           "type": "unhappy",
           "failureClass": "validation",
           "requiredAssertions": [
-            "toast_explains_precondition"
+            "offset_entry_absent_from_subtitles_menu",
+            "offset_entry_absent_from_gear_menu"
           ]
         },
         {
@@ -483,6 +560,20 @@
           "type": "happy",
           "requiredAssertions": [
             "native_cue_font_size_contains_no_css_variable"
+          ]
+        },
+        {
+          "id": "subtitle_controls.appearance_sizing.document_pip_auto_scale",
+          "type": "happy",
+          "requiredAssertions": [
+            "pip_font_size_is_scale_times_max_floor_or_proportional"
+          ]
+        },
+        {
+          "id": "subtitle_controls.appearance_sizing.video_pip_native_cues_unstyleable",
+          "type": "happy",
+          "requiredAssertions": [
+            "video_only_pip_shows_no_page_styleable_native_track"
           ]
         },
         {
@@ -646,12 +737,16 @@
     {
       "id": "continue_watching.removal",
       "title": "Remove an item from Continue Watching without marking it watched",
-      "description": "A per-user 'Clear watch progress' action on a Continue Watching card clears only that user's resume position (DELETE UserResumeItems/{itemId}), dropping the card from the rail without a page reload and without touching watched state, play count, or any other user's data.",
+      "description": "A per-user 'Remove from Continue Watching' action on a Continue Watching card clears only that user's resume position (DELETE UserResumeItems/{itemId}), dropping the card from the rail without a page reload and without touching watched state, play count, or any other user's data.",
       "owner": "web-client",
       "kind": "user-action",
       "files": [
         "src/components/itemContextMenu.js",
-        "src/scripts/deleteHelper.js"
+        "src/scripts/deleteHelper.js",
+        "src/components/actionSheet/actionSheet.ts",
+        "src/components/dialogHelper/dialogHelper.js",
+        "src/scripts/keyboardNavigation.js",
+        "src/scripts/inputManager.js"
       ],
       "added": "2026-09-21",
       "paths": [
@@ -674,6 +769,22 @@
           ]
         },
         {
+          "id": "continue_watching.removal.keyboard_focus_returns_on_close",
+          "type": "happy",
+          "requiredAssertions": [
+            "keyboard_open_moves_focus_into_menu",
+            "escape_returns_focus_to_trigger",
+            "escape_outside_menu_does_not_navigate"
+          ]
+        },
+        {
+          "id": "continue_watching.removal.pointer_open_does_not_steal_focus",
+          "type": "happy",
+          "requiredAssertions": [
+            "pointer_open_leaves_focus_outside_menu"
+          ]
+        },
+        {
           "id": "continue_watching.removal.failure_shows_real_error_and_keeps_card",
           "type": "unhappy",
           "failureClass": "domain",
@@ -691,6 +802,171 @@
             "toast_shows_http_status_fallback",
             "card_retained",
             "resume_position_unchanged"
+          ]
+        },
+        {
+          "id": "continue_watching.removal.preserves_rewatch_history",
+          "type": "happy",
+          "requiredAssertions": [
+            "rewatch_action_available",
+            "played_true_and_playcount_preserved"
+          ]
+        },
+        {
+          "id": "continue_watching.removal.touch_reachable",
+          "type": "happy",
+          "requiredAssertions": [
+            "touch_removes_card"
+          ]
+        },
+        {
+          "id": "continue_watching.removal.tv_reachable",
+          "type": "happy",
+          "requiredAssertions": [
+            "arrow_navigation_reaches_action",
+            "enter_removes_card"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "video.reload_resume",
+      "title": "Video reload resumes at the correct position and play state",
+      "description": "Reloading the video page (a real browser reload, not an in-app route change) resumes within a few seconds of the pre-reload position and preserves whether it was playing or paused, using a local same-tab snapshot instead of only the server's own (network-dependent, paused-state-blind) resume position.",
+      "owner": "web-client",
+      "kind": "user-action",
+      "files": [
+        "src/components/playback/playbackReloadSnapshot.js",
+        "src/components/playback/playbackReloadCapture.js",
+        "src/controllers/playback/video/permalinkResume.js",
+        "src/components/htmlMediaHelper.js",
+        "e2e/video-reload-resume.spec.ts"
+      ],
+      "added": "2026-09-24",
+      "paths": [
+        {
+          "id": "video.reload.mid_playback.resumes_near_same_position_and_playing",
+          "type": "happy",
+          "requiredAssertions": [
+            "position_within_tolerance",
+            "still_playing"
+          ]
+        },
+        {
+          "id": "video.reload.while_paused.resumes_same_position_and_stays_paused",
+          "type": "happy",
+          "requiredAssertions": [
+            "position_within_tolerance",
+            "still_paused"
+          ]
+        },
+        {
+          "id": "video.reload.seek_drop.currentTime_advanced_before_duration_known",
+          "type": "unhappy",
+          "failureClass": "race_condition",
+          "requiredAssertions": [
+            "seek_still_applied",
+            "media_ready_fires"
+          ]
+        },
+        {
+          "id": "video.reload.snapshot_corrupt.discarded_without_throwing",
+          "type": "unhappy",
+          "failureClass": "data_corruption",
+          "requiredAssertions": [
+            "returns_null",
+            "does_not_throw"
+          ]
+        },
+        {
+          "id": "video.reload.seek_drop.rejected_seek_not_retried",
+          "type": "unhappy",
+          "failureClass": "race_condition",
+          "requiredAssertions": [
+            "retries_after_rejection",
+            "media_ready_fires"
+          ]
+        },
+        {
+          "id": "video.reload.seek_drop.duration_known_only_after_listener_attach",
+          "type": "unhappy",
+          "failureClass": "race_condition",
+          "requiredAssertions": [
+            "seek_still_applied",
+            "media_ready_fires"
+          ]
+        },
+        {
+          "id": "video.reload.double_dispatch.single_playback_attempt",
+          "type": "unhappy",
+          "failureClass": "race_condition",
+          "requiredAssertions": [
+            "single_play_call",
+            "correct_position_used"
+          ]
+        },
+        {
+          "id": "video.reload.double_dispatch.joins_in_flight_attempt",
+          "type": "happy",
+          "requiredAssertions": [
+            "independent_items_not_blocked"
+          ]
+        },
+        {
+          "id": "video.reload.double_dispatch.releases_guard_after_completion",
+          "type": "happy",
+          "requiredAssertions": [
+            "guard_released_after_completion",
+            "second_attempt_allowed"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "player_controls.picture_in_picture",
+      "title": "Playback controls stay anchored at the bottom through Picture in Picture",
+      "description": "Entering Document PiP or video-only PiP, resizing the PiP window and exiting it leaves the main window's playback controls fixed to the bottom with the PiP button reachable, and exiting restores the exact pre-PiP layout, across repeated cycles.",
+      "owner": "web-client",
+      "kind": "user-action",
+      "files": [
+        "src/plugins/htmlVideoPlayer/plugin.js",
+        "e2e/pip-controls-layout.spec.ts"
+      ],
+      "added": "2026-10-01",
+      "paths": [
+        {
+          "id": "player_controls.picture_in_picture.controls_stay_bottom_anchored_through_document_pip",
+          "type": "happy",
+          "requiredAssertions": [
+            "controls_bottom_equals_viewport_bottom",
+            "controls_reachable_by_on_screen_state",
+            "controls_geometry_unchanged_during_pip"
+          ]
+        },
+        {
+          "id": "player_controls.picture_in_picture.controls_stay_bottom_anchored_through_video_pip",
+          "type": "happy",
+          "requiredAssertions": [
+            "controls_bottom_equals_viewport_bottom",
+            "controls_geometry_unchanged_during_pip"
+          ]
+        },
+        {
+          "id": "player_controls.picture_in_picture.double_press_enter_race",
+          "type": "unhappy",
+          "failureClass": "race_condition",
+          "requiredAssertions": [
+            "player_back_in_main_window_after_closing_every_popup",
+            "layout_equals_pre_pip_layout"
+          ]
+        },
+        {
+          "id": "player_controls.picture_in_picture.layout_not_stranded_after_exit",
+          "type": "unhappy",
+          "failureClass": "stranded_ui",
+          "requiredAssertions": [
+            "layout_equals_pre_pip_layout_after_each_exit",
+            "stable_over_three_cycles"
           ]
         }
       ]

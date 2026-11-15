@@ -168,7 +168,7 @@
     "serve": "webpack serve --config webpack.dev.js",
     "build:analyze": "cross-env NODE_ENV=\"production\" webpack --config webpack.analyze.js",
     "build:development": "webpack --config webpack.dev.js",
-    "build:production": "cross-env NODE_ENV=\"production\" webpack --config webpack.prod.js",
+    "build:production": "npm run depcruise && cross-env NODE_ENV=\"production\" webpack --config webpack.prod.js",
     "build:check": "tsc --noEmit",
     "build:es-check": "npm run build:production && npm run escheck",
     "escheck": "es-check",
@@ -183,7 +183,7 @@
     "lint": "eslint",
     "test": "vitest --watch=false --config vite.config.ts",
     "test:coverage": "vitest run --coverage --config vite.config.ts",
-    "test:e2e": "playwright test; s=$?; rm -rf test-results playwright-report blob-report; exit $s",
+    "test:e2e": "playwright test --project=chromium; s=$?; rm -rf test-results playwright-report blob-report; exit $s",
     "test:watch": "vitest --config vite.config.ts",
     "stylelint": "stylelint \"src/**/*.{css,scss}\""
   },

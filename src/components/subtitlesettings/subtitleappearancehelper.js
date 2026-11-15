@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-07-22, 2026-07-24, 2026-07-25, 2026-07-26, 2026-07-31, 2026-08-09, 2026-08-29, 2026-09-09.
+// SlopTank modification notice: added or changed by SlopTank on 2026-07-22, 2026-07-24, 2026-07-25, 2026-07-26, 2026-07-31, 2026-08-09, 2026-08-29, 2026-09-09, 2026-10-01, 2026-11-01, 2026-11-15.
 /**
  * Subtitle settings visual helper.
  * @module components/subtitleSettings/subtitleAppearanceHelper
@@ -6,6 +6,8 @@
 
 const SUBTITLE_HEIGHT_RATIO = 0.045;
 const SUBTITLE_LINE_HEIGHT_RATIO = 1.35;
+const PIP_SUBTITLE_HEIGHT_RATIO = 0.075;
+const PIP_SUBTITLE_MIN_FONT_PX = 14;
 
 export const TEXT_SIZE_MIN_MULTIPLIER = 0.25;
 export const TEXT_SIZE_MAX_MULTIPLIER = 2;
@@ -245,6 +247,46 @@ export function getSubtitleFontSize(videoHeight) {
 }
 
 /**
+ * Readable subtitle size for a Picture-in-Picture viewport: the user's text
+ * scale times max(14px, 7.5% of the PiP viewport height). A PiP window is far
+ * smaller than the main player, where the ordinary 4.5% baseline would be
+ * unreadable (about 8px in a 320x180 window).
+ * @param {{ userScale: number, pipViewportHeight: number }} options - The
+ * user's text-size multiplier and the PiP viewport height in CSS pixels.
+ * @returns {number|null} Font size in CSS pixels, or null for an invalid
+ * viewport height so callers retain the last valid size.
+ */
+export function pipSubtitleFontPx({ userScale, pipViewportHeight }) {
+    if (typeof pipViewportHeight !== 'number' || !Number.isFinite(pipViewportHeight) || pipViewportHeight <= 0) {
+        return null;
+    }
+    const scale = typeof userScale === 'number' && Number.isFinite(userScale) && userScale > 0 ? userScale : 1;
+    const px = scale * Math.max(PIP_SUBTITLE_MIN_FONT_PX, PIP_SUBTITLE_HEIGHT_RATIO * pipViewportHeight);
+    return Math.round(px * 100) / 100;
+}
+
+/**
+ * Shared subtitle baseline while Document PiP is open. Every renderer
+ * multiplies the baseline by the user's scale, so the PiP baseline is the
+ * larger of the normal proportional baseline and pipSubtitleFontPx at scale 1:
+ * the rendered size is max(normal, PiP target) for any user scale, which never
+ * shrinks a user who already chose large text and never writes the user's
+ * preference.
+ * @param {number} videoHeight - Rendered video height in CSS pixels.
+ * @param {number} pipViewportHeight - PiP viewport height in CSS pixels.
+ * @returns {number|null} Baseline font size in CSS pixels, or null when the
+ * video height is invalid.
+ */
+export function getPipSubtitleBaseline(videoHeight, pipViewportHeight) {
+    const normal = getSubtitleFontSize(videoHeight);
+    if (normal === null) {
+        return null;
+    }
+    const pip = pipSubtitleFontPx({ userScale: 1, pipViewportHeight });
+    return pip === null ? normal : Math.max(normal, pip);
+}
+
+/**
  * Find the smallest visible vertical move that places a secondary subtitle
  * lane clear of the primary one. Prefer moving upward (the conventional
  * secondary-subtitle lane), but use the space below when the authored cue is
@@ -334,7 +376,7 @@ function getTextStyles(settings, preview, subtitleFontSize) {
             break;
     }
 
-    const background = settings.textBackground || 'transparent';
+    const background = settings.textBackground || 'rgba(0, 0, 0, 0.5)';
     if (background) {
         list.push({ name: 'background-color', value: background });
     }
@@ -447,3 +489,58 @@ export function applyStyles(elements, appearanceSettings) {
 // "Failed to initialize ASS renderer" on every ASS subtitle selection.
 // Consumers use `import * as subtitleAppearanceHelper`, whose namespace object
 // cannot drift from the named exports, so the mismatch is now unrepresentable.
+
+/**
+ * Resolve a saved CSS background for the color and opacity controls. The
+ * original setting remains untouched until a control is adjusted.
+ * @param {string|undefined} value - Saved CSS color.
+ * @param {Document} ownerDocument - Document hosting the controls.
+ * @returns {{color: string, opacity: number}} Control values.
+ */
+export function getBackgroundControls(value, ownerDocument) {
+    const fallback = { color: '#000000', opacity: 50 };
+    const canvas = ownerDocument.createElement('canvas');
+    canvas.width = canvas.height = 1;
+    const context = canvas.getContext('2d');
+    if (!context) {
+        return fallback;
+    }
+
+    // Canvas normalizes standard CSS colors without premultiplying their RGB
+    // channels, so even fully transparent colors retain their chosen hue.
+    context.fillStyle = 'rgba(0, 0, 0, 0.5)';
+    context.fillStyle = value || 'rgba(0, 0, 0, 0.5)';
+    const normalized = context.fillStyle;
+    if (/^#[\da-f]{6}$/i.test(normalized)) {
+        return { color: normalized, opacity: 100 };
+    }
+    if (/^#[\da-f]{8}$/i.test(normalized)) {
+        return { color: normalized.slice(0, 7), opacity: Math.round(parseInt(normalized.slice(7), 16) / 255 * 100) };
+    }
+    const rgba = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)$/i.exec(normalized);
+    if (rgba) {
+        const color = '#' + rgba.slice(1, 4).map(channel => Number(channel).toString(16).padStart(2, '0')).join('');
+        return { color, opacity: Math.round(Number(rgba[4] ?? 1) * 100) };
+    }
+
+    // Some browsers serialize newer CSS color spaces without converting them
+    // to RGB. Resolve those through the canvas as a last resort.
+    context.fillRect(0, 0, 1, 1);
+    const [ red, green, blue, alpha ] = context.getImageData(0, 0, 1, 1).data;
+    const color = '#' + [ red, green, blue ].map(channel => channel.toString(16).padStart(2, '0')).join('');
+    return { color, opacity: Math.round(alpha / 255 * 100) };
+}
+
+/**
+ * Serialize adjusted controls as the existing CSS color setting.
+ * @param {string} color - Six-digit hexadecimal color.
+ * @param {number|string} opacity - Opacity percentage.
+ * @returns {string} CSS rgba color.
+ */
+export function getBackgroundColor(color, opacity) {
+    const validColor = typeof color === 'string' && /^#[a-f\d]{6}$/i.test(color) ? color : '#000000';
+    const channels = validColor.slice(1).match(/[a-f\d]{2}/gi).map(channel => parseInt(channel, 16));
+    const numericOpacity = opacity == null || opacity === '' ? NaN : Number(opacity);
+    const safeOpacity = Number.isFinite(numericOpacity) ? Math.max(0, Math.min(100, numericOpacity)) : 50;
+    return `rgba(${channels.join(', ')}, ${safeOpacity / 100})`;
+}

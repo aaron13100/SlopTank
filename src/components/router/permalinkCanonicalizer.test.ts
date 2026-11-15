@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-08-03, 2026-08-11, 2026-09-09.
+// SlopTank modification notice: added or changed by SlopTank on 2026-08-03, 2026-08-11, 2026-09-09, 2026-11-04, 2026-11-15.
 import axios, { type AxiosAdapter, type AxiosRequestConfig, type AxiosResponse } from 'axios';
 import { createBrowserHistory, type History } from 'history';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -116,7 +116,7 @@ describe('canonicalizeLegacyGuidRoute', () => {
         expect(rewrites).toHaveLength(1);
         expect(rewrites[0].path).toBe('/tt0062622');
         // The handoff is what stops the destination route rebuilding the view
-        // and re-redeeming a single-use lease for an alias just minted here.
+        // and re-querying the item just opened here.
         expect(rewrites[0].state).toEqual({
             canonicalizedFrom: '/web/details',
             permalinkTarget: {

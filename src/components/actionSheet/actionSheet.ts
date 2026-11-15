@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-07-23, 2026-09-08, 2026-09-09.
+// SlopTank modification notice: added or changed by SlopTank on 2026-07-23, 2026-09-08, 2026-09-09, 2026-09-24, 2026-10-01, 2026-11-15.
 import escapeHtml from 'escape-html';
 import dialogHelper from '../dialogHelper/dialogHelper';
 import layoutManager from '../layoutManager';
@@ -10,6 +10,7 @@ import 'material-design-icons-iconfont';
 import '../../styles/scrollstyles.scss';
 import '../../components/listview/listview.scss';
 import { loadDynamicModule } from 'utils/dynamicImport';
+import { renderActionSheetItems, type OptionItem } from './actionSheetItemMarkup';
 
 /**
  * Typed rejection for a sheet dismissed without a selection, so callers can
@@ -24,19 +25,6 @@ export class ActionSheetCanceledError extends Error {
         super('ActionSheet closed without resolving');
         this.name = 'ActionSheetCanceledError';
     }
-}
-
-interface OptionItem {
-    asideText?: string;
-    divider?: boolean;
-    icon?: string;
-    id?: string;
-    innerText?: string;
-    name?: string;
-    secondaryText?: string;
-    selected?: boolean;
-    textContent?: string;
-    value?: string;
 }
 
 interface Options {
@@ -70,7 +58,8 @@ interface Offset {
 }
 
 interface DialogOptions {
-    autoFocus?: boolean;
+    /** true: focus on open; false: never; 'keyboard': only when a keyboard-focused control opened it. */
+    autoFocus?: boolean | 'keyboard';
     enableHistory?: boolean;
     entryAnimationDuration?: number;
     entryAnimation?: string;
@@ -178,7 +167,9 @@ export function show(options: Options) {
         dialogOptions.exitAnimation = options.exitAnimation;
         dialogOptions.entryAnimationDuration = options.entryAnimationDuration || 140;
         dialogOptions.exitAnimationDuration = options.exitAnimationDuration || 100;
-        dialogOptions.autoFocus = false;
+        // Mouse/touch opens leave focus alone; a keyboard open moves focus into
+        // the menu so every item is reachable by Tab.
+        dialogOptions.autoFocus = 'keyboard';
     }
 
     const dlg = dialogHelper.createDialog(dialogOptions);
@@ -206,17 +197,26 @@ export function show(options: Options) {
         style += 'min-width:' + minWidth + 'px;';
     }
 
-    let renderIcon = false;
-    const icons = [];
-    let itemIcon;
-    for (const item of options.items) {
-        itemIcon = item.icon || (item.selected ? 'check' : null);
+    let menuItemClass = 'listItem listItem-button actionSheetMenuItem';
 
-        if (itemIcon) {
-            renderIcon = true;
-        }
-        icons.push(itemIcon || '');
+    if (options.border || options.shaded) {
+        menuItemClass += ' listItem-border';
     }
+
+    if (options.menuItemClass) {
+        menuItemClass += ' ' + options.menuItemClass;
+    }
+
+    if (layoutManager.tv) {
+        menuItemClass += ' listItem-focusscale';
+    }
+
+    if (layoutManager.mobile) {
+        menuItemClass += ' actionsheet-xlargeFont';
+    }
+
+    const rendered = renderActionSheetItems(options.items, menuItemClass, layoutManager.tv);
+    const renderIcon = rendered.hasLeadingSlot;
 
     if (layoutManager.tv) {
         html += `<button is="paper-icon-button-light" class="btnCloseActionSheet hide-mouse-idle-tv" tabindex="-1" title="${globalize.translate('ButtonBack')}">
@@ -246,65 +246,7 @@ export function show(options: Options) {
     }
     html += '<div class="' + scrollerClassName + ' ' + scrollClassName + '" style="' + style + '">';
 
-    let menuItemClass = 'listItem listItem-button actionSheetMenuItem';
-
-    if (options.border || options.shaded) {
-        menuItemClass += ' listItem-border';
-    }
-
-    if (options.menuItemClass) {
-        menuItemClass += ' ' + options.menuItemClass;
-    }
-
-    if (layoutManager.tv) {
-        menuItemClass += ' listItem-focusscale';
-    }
-
-    if (layoutManager.mobile) {
-        menuItemClass += ' actionsheet-xlargeFont';
-    }
-
-    // 'options.items' is HTMLOptionsCollection, so no fancy loops
-    for (let i = 0; i < options.items.length; i++) {
-        const item = options.items[i];
-
-        if (item.divider) {
-            html += '<div class="actionsheetDivider"></div>';
-            continue;
-        }
-
-        const autoFocus = item.selected && layoutManager.tv ? ' autoFocus' : '';
-
-        // Check for null in case int 0 was passed in
-        const optionId = item.id == null || item.id === '' ? item.value : item.id;
-        html += '<button' + autoFocus + ' is="emby-button" type="button" class="' + menuItemClass + '" data-id="' + optionId + '">';
-
-        itemIcon = icons[i];
-
-        if (itemIcon) {
-            html += `<span class="actionsheetMenuItemIcon listItemIcon listItemIcon-transparent material-icons ${itemIcon}" aria-hidden="true"></span>`;
-        } else if (renderIcon && !center) {
-            html += '<span class="actionsheetMenuItemIcon listItemIcon listItemIcon-transparent material-icons check" aria-hidden="true" style="visibility:hidden;"></span>';
-        }
-
-        html += '<div class="listItemBody actionsheetListItemBody">';
-
-        html += '<div class="listItemBodyText actionSheetItemText">';
-        html += escapeHtml(item.name || item.textContent || item.innerText);
-        html += '</div>';
-
-        if (item.secondaryText) {
-            html += `<div class="listItemBodyText secondary">${escapeHtml(item.secondaryText)}</div>`;
-        }
-
-        html += '</div>';
-
-        if (item.asideText) {
-            html += `<div class="listItemAside actionSheetItemAsideText">${escapeHtml(item.asideText)}</div>`;
-        }
-
-        html += '</button>';
-    }
+    html += rendered.html;
 
     if (options.showCancel) {
         html += '<div class="buttons">';

@@ -1,7 +1,9 @@
+// SlopTank modification notice: added or changed by SlopTank on 2026-10-01, 2026-10-07, 2026-11-05, 2026-11-15.
 import { PlaybackManager } from './playbackmanager';
-import { TICKS_PER_MILLISECOND, TICKS_PER_SECOND } from 'constants/time';
+import { TICKS_PER_MILLISECOND } from 'constants/time';
 import type { MediaSegmentDto } from '@jellyfin/sdk/lib/generated-client/models/media-segment-dto';
 import type { PlaybackStopInfo } from 'types/playbackStopInfo';
+import type { PlayerPlugin } from 'types/plugin';
 import { PlaybackSubscriber } from 'apps/stable/features/playback/utils/playbackSubscriber';
 import { isInSegment } from 'apps/stable/features/playback/utils/mediaSegments';
 import Events, { type Event } from 'utils/events';
@@ -58,13 +60,8 @@ class SkipSegment extends PlaybackSubscriber {
             this.skipElement = document.body.querySelector('.skip-button');
             if (this.skipElement) {
                 this.skipElement.addEventListener('click', () => {
-                    const time = this.playbackManager.currentTime() * TICKS_PER_MILLISECOND;
                     if (this.currentSegment?.EndTicks) {
-                        if (time < this.currentSegment.EndTicks - TICKS_PER_SECOND) {
-                            this.playbackManager.seek(this.currentSegment.EndTicks);
-                        } else {
-                            this.hideSkipButton();
-                        }
+                        this.playbackManager.seek(this.currentSegment.EndTicks);
                     }
                 });
             }
@@ -148,9 +145,21 @@ class SkipSegment extends PlaybackSubscriber {
         }
     }
 
+    /**
+     * Duration in ticks of the media source actually playing. Segments belong
+     * to that source, and an alternate version can differ in length from the
+     * primary item's RunTimeTicks, so the item runtime is only a fallback for
+     * when the source duration is unknown.
+     */
+    private getPlayingDurationTicks(player: PlayerPlugin): number {
+        const sourceTicks = this.playbackManager.duration(player);
+        if (sourceTicks) return sourceTicks;
+        return this.playbackManager.currentItem(player)?.RunTimeTicks ?? Infinity;
+    }
+
     onPromptSkip(e: Event, segment: MediaSegmentDto) {
         if (this.player && segment.EndTicks != null
-            && segment.EndTicks >= this.playbackManager.currentItem(this.player).RunTimeTicks
+            && segment.EndTicks >= this.getPlayingDurationTicks(this.player)
             && this.playbackManager.getNextItem()
             && userSettings.enableNextVideoInfoOverlay()
         ) {

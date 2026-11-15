@@ -1,13 +1,19 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-07-22, 2026-07-23, 2026-07-24, 2026-07-25, 2026-09-09.
+// SlopTank modification notice: added or changed by SlopTank on 2026-07-22, 2026-07-23, 2026-07-24, 2026-07-25, 2026-09-09, 2026-09-25, 2026-09-27, 2026-09-29, 2026-10-01, 2026-11-15.
 /**
  * In-player subtitle track and appearance menu controller.
  * @module controllers/playback/video/SubtitleTrackMenu
  */
 
 import { getTextSizeMultiplier } from '../../../components/subtitlesettings/subtitleappearancehelper';
+import {
+    buildSubtitleMenuItems,
+    buildSubtitleTrackItems,
+    languageBadge,
+    OFFSET_MENU_ID,
+    SECONDARY_MENU_ID,
+    SIZE_MENU_ID
+} from './SubtitleMenuItems';
 
-const SIZE_MENU_ID = 'subtitlesize';
-const SECONDARY_MENU_ID = 'secondarysubtitle';
 /**
  * Preset fallback for players without the live preview API (remote players).
  * textSize values are the persisted numeric-multiplier format.
@@ -128,28 +134,26 @@ export default class SubtitleTrackMenu {
         }
 
         const currentIndex = this.playback.getSubtitleStreamIndex(player) ?? -1;
-        const streams = [
-            { Index: -1, DisplayTitle: this.translate('Off') },
-            ...this.playback.subtitleTracks(player)
-        ];
+        const tracks = this.playback.subtitleTracks(player);
+        // Off counts as a stream for the secondary-support rule, as it always did.
+        const streams = [ { Index: -1 }, ...tracks ];
         const secondaryStreams = this.playback.secondarySubtitleTracks(player);
-        const items = streams.map(stream => ({
-            id: stream.Index,
-            name: stream.DisplayTitle,
-            selected: stream.Index === currentIndex
-        }));
-
-        items.unshift({
-            id: SIZE_MENU_ID,
-            name: this.translate('HeaderSubtitleAppearance')
+        const showSecondary = this.canAddSecondarySubtitle(player, streams, secondaryStreams, currentIndex);
+        const items = buildSubtitleMenuItems({
+            streams: tracks,
+            currentIndex,
+            translate: this.translate,
+            locale: this.getLocale(),
+            appearanceValue: this.formatAppearanceValue(),
+            offsetValue: this.formatOffsetValue(player),
+            // The offset entry sits directly under appearance (owner decision
+            // 2026-09-27: offset is a subtitle appearance control, not a
+            // playback setting), and only when the player can act on it.
+            showOffset: this.canShiftSubtitleOffset(player, currentIndex),
+            showSecondary,
+            // Only read the secondary selection when the row is shown.
+            secondaryValue: showSecondary ? this.formatSecondaryValue(player, secondaryStreams) : undefined
         });
-
-        if (this.canAddSecondarySubtitle(player, streams, secondaryStreams, currentIndex)) {
-            items.splice(1, 0, {
-                id: SECONDARY_MENU_ID,
-                name: this.translate('SecondarySubtitles')
-            });
-        }
 
         try {
             const selectedId = await actionSheet.show({
@@ -166,16 +170,66 @@ export default class SubtitleTrackMenu {
                 await this.showSizeControl(actionSheet, player);
             } else if (selectedId === SECONDARY_MENU_ID) {
                 await this.showSecondaryMenu(actionSheet, player);
+            } else if (selectedId === OFFSET_MENU_ID) {
+                // The exact path the gear entry used: the sync overlay only
+                // renders its offset UI once the player has been told to
+                // show it, so ordering these calls matters.
+                this.playback.enableShowingSubtitleOffset(player);
+                this.toggleSubtitleSync();
             } else if (selectedId != null) {
                 const selectedIndex = parseInt(selectedId, 10);
                 if (Number.isFinite(selectedIndex) && selectedIndex !== currentIndex) {
-                    this.playback.setSubtitleStreamIndex(selectedIndex, player);
+                    await this.playback.setSubtitleStreamIndex(selectedIndex, player);
                 }
                 this.toggleSubtitleSync();
             }
         } finally {
             this.resetIdle();
         }
+    }
+
+    /**
+     * Locale for language names on track rows.
+     * @returns {string|undefined} The document language, when set.
+     */
+    getLocale() {
+        return document.documentElement.lang || undefined;
+    }
+
+    /**
+     * Current text size as shown beside the Appearance row.
+     * @returns {string} Percentage such as "100%".
+     */
+    formatAppearanceValue() {
+        const { textSize } = this.settings.getSubtitleAppearanceSettings();
+        return `${Math.round(getTextSizeMultiplier(textSize) * 100)}%`;
+    }
+
+    /**
+     * Current subtitle offset as shown beside the Offset row.
+     * @param {Object} player - Player captured at menu open.
+     * @returns {string|undefined} Signed seconds such as "+0.5s", or undefined when the adapter cannot report one.
+     */
+    formatOffsetValue(player) {
+        const offset = Number(this.playback.getPlayerSubtitleOffset?.(player));
+        if (!Number.isFinite(offset)) {
+            return undefined;
+        }
+        const rounded = Math.round(offset * 100) / 100;
+        return `${rounded > 0 ? '+' : ''}${rounded}s`;
+    }
+
+    /**
+     * Current secondary track as shown beside the Secondary Subtitles row.
+     * @param {Object} player - Player captured at menu open.
+     * @param {Object[]} secondaryStreams - Tracks eligible as secondary.
+     * @returns {string} Language code of the active secondary track, or the translated Off.
+     */
+    formatSecondaryValue(player, secondaryStreams) {
+        const index = this.playback.getSecondarySubtitleStreamIndex(player) ?? -1;
+        const active = secondaryStreams.find(stream => stream.Index === index);
+        const badge = active ? languageBadge(active) : null;
+        return badge?.text ?? this.translate('Off');
     }
 
     canAddSecondarySubtitle(player, streams, secondaryStreams, currentIndex) {
@@ -189,23 +243,40 @@ export default class SubtitleTrackMenu {
             );
     }
 
+    /**
+     * Whether the offset entry belongs in the sheet for the captured player:
+     * a subtitle track must be active, the player must support offsets at
+     * all, and the active track's rendering path must accept one. Anything
+     * else keeps the entry out of the sheet entirely -- the old gear entry
+     * showed an explanation toast on click instead (owner decision
+     * 2026-09-27 moved the entry here, which retired that toast path).
+     * @param {Object} player - Player captured at menu open.
+     * @param {number} currentIndex - Active subtitle stream index, -1 when Off.
+     * @returns {boolean} True when selecting the entry can open a usable offset overlay.
+     */
+    canShiftSubtitleOffset(player, currentIndex) {
+        // The offset API is optional on playback adapters (remote players,
+        // test doubles); an absent method hides the entry instead of throwing,
+        // the same way the size entry probes the player's preview API.
+        return currentIndex !== -1
+            && !!this.playback.supportSubtitleOffset?.(player)
+            && !!this.playback.canHandleOffsetOnCurrentSubtitle?.(player);
+    }
+
     async showSecondaryMenu(actionSheet, player) {
         if (!this.playback.playerHasSecondarySubtitleSupport(player)) {
             return;
         }
 
         const currentIndex = this.playback.getSecondarySubtitleStreamIndex(player) ?? -1;
-        const streams = [
-            { Index: -1, DisplayTitle: this.translate('Off') },
-            ...this.playback.secondarySubtitleTracks(player)
-        ];
         const selectedId = await actionSheet.show({
             title: this.translate('SecondarySubtitles'),
-            items: streams.map(stream => ({
-                id: stream.Index,
-                name: stream.DisplayTitle,
-                selected: stream.Index === currentIndex
-            })),
+            items: buildSubtitleTrackItems({
+                streams: this.playback.secondarySubtitleTracks(player),
+                currentIndex,
+                translate: this.translate,
+                locale: this.getLocale()
+            }),
             positionTo: this.button
         });
 
@@ -216,7 +287,7 @@ export default class SubtitleTrackMenu {
         if (selectedId != null) {
             const selectedIndex = parseInt(selectedId, 10);
             if (Number.isFinite(selectedIndex) && selectedIndex !== currentIndex) {
-                this.playback.setSecondarySubtitleStreamIndex(selectedIndex, player);
+                await this.playback.setSecondarySubtitleStreamIndex(selectedIndex, player);
             }
         }
     }
