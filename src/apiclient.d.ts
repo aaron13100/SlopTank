@@ -315,13 +315,19 @@ declare module 'jellyfin-apiclient' {
         setItem(name: string, value: string): void;
     }
 
-    interface ConnectResponse {
-        ApiClient: ApiClient
-        Servers: any[]
-        State: ConnectionState
+    type ConnectedState = ConnectionState.SignedIn | ConnectionState.ServerSignIn;
+
+    type ConnectResponse = {
+        Servers?: any[]
         SystemInfo?: PublicSystemInfo
         Error?: unknown
-    }
+    } & ({
+        State: ConnectedState
+        ApiClient: ApiClient
+    } | {
+        State: Exclude<ConnectionState, ConnectedState>
+        ApiClient?: never
+    });
 
     class ConnectionManager {
         constructor(credentialProvider: Credentials, appName: string, appVersion: string, deviceName: string, deviceId: string, capabilities: ClientCapabilities);

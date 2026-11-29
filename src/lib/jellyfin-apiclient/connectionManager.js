@@ -732,19 +732,16 @@ export default class ConnectionManager {
             credentialProvider.addOrUpdateServer(credentials.Servers, server);
             credentialProvider.credentials(credentials);
 
+            const apiClient = self._getOrAddApiClient(server, serverUrl);
+            apiClient.setSystemInfo(systemInfo);
+
             const result = {
-                Servers: []
+                ApiClient: apiClient,
+                SystemInfo: systemInfo,
+                State: (server.AccessToken || (server.ExternalCookieSession && server.UserId)) && options.enableAutoLogin !== false ?
+                    ConnectionState.SignedIn : ConnectionState.ServerSignIn,
+                Servers: [server]
             };
-
-            result.ApiClient = self._getOrAddApiClient(server, serverUrl);
-
-            result.ApiClient.setSystemInfo(systemInfo);
-            result.SystemInfo = systemInfo;
-
-            result.State = (server.AccessToken || (server.ExternalCookieSession && server.UserId)) && options.enableAutoLogin !== false ?
-                ConnectionState.SignedIn : ConnectionState.ServerSignIn;
-
-            result.Servers.push(server);
 
             // set this now before updating server info, otherwise it won't be set in time
             result.ApiClient.enableAutomaticBitrateDetection = options.enableAutomaticBitrateDetection;
@@ -859,6 +856,7 @@ export default class ConnectionManager {
         };
     }
 
+    /** @returns {Promise<import('jellyfin-apiclient').ConnectResponse>} */
     connect(options) {
         console.log('Begin connect');
 
