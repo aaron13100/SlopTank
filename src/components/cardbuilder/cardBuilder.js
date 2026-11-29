@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-09-08, 2026-09-09.
+// SlopTank modification notice: added or changed by SlopTank on 2026-09-08, 2026-09-09, 2026-11-29.
 
 /**
  * Module for building cards from item data.
@@ -899,8 +899,6 @@ function buildCard(index, item, apiClient, options) {
     if (shape === 'mixed') {
         shape = resolveMixedShapeByAspectRatio(item.PrimaryImageAspectRatio);
     }
-
-    // TODO move card creation code to Card component
 
     const imgInfo = getCardImageUrl(item, apiClient, options, shape);
     const imgUrl = imgInfo.imgUrl;

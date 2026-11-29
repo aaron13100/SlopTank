@@ -1,5 +1,6 @@
+// SlopTank modification notice: added or changed by SlopTank on 2026-11-29.
 import type { AxiosRequestConfig } from 'axios';
-import type { ItemsApiGetItemsRequest, PlaylistsApiMoveItemRequest } from '@jellyfin/sdk/lib/generated-client';
+import type { ItemsApiGetItemsRequest } from '@jellyfin/sdk/lib/generated-client';
 import type { BaseItemKind } from '@jellyfin/sdk/lib/generated-client/models/base-item-kind';
 import { ImageType } from '@jellyfin/sdk/lib/generated-client/models/image-type';
 import { ItemFields } from '@jellyfin/sdk/lib/generated-client/models/item-fields';
@@ -14,7 +15,6 @@ import { getMoviesApi } from '@jellyfin/sdk/lib/utils/api/movies-api';
 import { getStudiosApi } from '@jellyfin/sdk/lib/utils/api/studios-api';
 import { getTvShowsApi } from '@jellyfin/sdk/lib/utils/api/tv-shows-api';
 import { getUserLibraryApi } from '@jellyfin/sdk/lib/utils/api/user-library-api';
-import { getPlaylistsApi } from '@jellyfin/sdk/lib/utils/api/playlists-api';
 import { getLiveTvApi } from '@jellyfin/sdk/lib/utils/api/live-tv-api';
 import { getPlaystateApi } from '@jellyfin/sdk/lib/utils/api/playstate-api';
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
@@ -393,27 +393,6 @@ export const useGetItemsViewByType = (
                 LibraryTab.Channels,
                 LibraryTab.SeriesTimers
             ].includes(viewType)
-    });
-};
-
-const fetchPlaylistsMoveItem = async (
-    currentApi: JellyfinApiContext,
-    requestParameters: PlaylistsApiMoveItemRequest
-) => {
-    const { api, user } = currentApi;
-    if (api && user?.Id) {
-        const response = await getPlaylistsApi(api).moveItem({
-            ...requestParameters
-        });
-        return response.data;
-    }
-};
-
-export const usePlaylistsMoveItemMutation = () => {
-    const currentApi = useApi();
-    return useMutation({
-        mutationFn: (requestParameters: PlaylistsApiMoveItemRequest) =>
-            fetchPlaylistsMoveItem(currentApi, requestParameters )
     });
 };
 
