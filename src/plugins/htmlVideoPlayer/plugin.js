@@ -1796,7 +1796,7 @@ export class HtmlVideoPlayer {
         this.incrementFetchQueue();
         try {
             const subtitles = await fetchWithTimeout(getTextTrackUrl(track, item, '.js'), {}, undefined, response => {
-                if (!response.ok) return Promise.reject(response);
+                if (!response.ok) throw new TypeError(`Subtitle request failed with HTTP ${response.status}`);
                 return response.json();
             });
             return subtitles;
@@ -1868,7 +1868,7 @@ export class HtmlVideoPlayer {
             ApiKey: apiClient.accessToken()
         });
         const authoredContentPromise = fetchWithTimeout(getTextTrackUrl(track, item), {}, undefined, response => {
-            if (!response.ok) return Promise.reject(response);
+            if (!response.ok) throw new TypeError(`Subtitle request failed with HTTP ${response.status}`);
             return response.text();
         });
         const htmlVideoPlayer = this;
