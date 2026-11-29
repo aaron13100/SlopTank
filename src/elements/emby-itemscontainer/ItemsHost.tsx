@@ -99,7 +99,7 @@ function useItemsSkeleton({
 }
 
 /** Mount the legacy elements and render their React-owned item data. */
-export default function ItemsHost({ items, render, queryKey, reloadItems, ...attributes }: ItemsHostProps) {
+export default function ItemsHost({ items, render, queryKey, reloadItems, ...attributes }: Readonly<ItemsHostProps>) {
     const hostRef = useRef<HTMLDivElement>(null);
     const queryClient = useQueryClient();
     const skeleton = useItemsSkeleton({

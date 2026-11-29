@@ -198,9 +198,9 @@ const ItemsView: FC<ItemsViewProps> = ({
 
     const isListView = libraryViewSettings.ViewMode === ViewMode.ListView;
     const render = useMemo<ItemsHostRender>(() => (
-        isListView
-            ? { kind: 'list', listOptions: getListOptions() }
-            : { kind: 'cards', cardOptions: getCardOptions() }
+        isListView ?
+            { kind: 'list', listOptions: getListOptions() } :
+            { kind: 'cards', cardOptions: getCardOptions() }
     ), [getCardOptions, getListOptions, isListView]);
 
     const totalRecordCount = itemsResult?.TotalRecordCount ?? 0;
