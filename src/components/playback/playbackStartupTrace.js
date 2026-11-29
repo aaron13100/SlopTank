@@ -34,7 +34,7 @@ const ALLOWED_STAGES = new Set([
     'create-media-element', 'update-video-url', 'set-current-src', 'osd-preparing',
     'osd-ready', 'firstvideoframe', 'videoready', 'pagehide', 'cancelled',
     'loadstart', 'loadedmetadata', 'canplay', 'playing', 'waiting', 'stalled',
-    'seeked', 'error', 'abort'
+    'seeked', 'error', 'abort', 'recovery-stall', 'recovery-attempt', 'recovery-outcome'
 ]);
 const ALLOWED_OUTCOMES = new Set(['begin', 'resolved', 'rejected', 'visible', 'hidden', 'abandoned', 'cancelled', 'complete']);
 const ALLOWED_MEDIA_EVENTS = new Set([
@@ -50,7 +50,7 @@ const ALLOWED_FIELDS = new Set([
     'outcome', 'mediaSourceId', 'container', 'playMethod', 'audioStreamIndex',
     'subtitleStreamIndex', 'httpStatus', 'requestKind', 'mediaErrorCode',
     'mediaReadyState', 'mediaNetworkState', 'currentTime', 'buffered', 'seekable',
-    'event', 'resourceDurationMs', 'resourceTransferSize'
+    'event', 'resourceDurationMs', 'resourceTransferSize', 'stallDurationMs'
 ]);
 
 const timers = new Map();
@@ -183,7 +183,7 @@ function sanitizeFields(fields = {}) {
             }
         } else if (key === 'httpStatus') {
             safe[key] = value === 'unknown' ? 'unknown' : finiteNumber(value, 100);
-        } else if (key === 'currentTime' || key === 'resourceDurationMs' || key === 'resourceTransferSize') {
+        } else if (key === 'currentTime' || key === 'resourceDurationMs' || key === 'resourceTransferSize' || key === 'stallDurationMs') {
             safe[key] = finiteNumber(value);
         } else if (key === 'audioStreamIndex' || key === 'subtitleStreamIndex') {
             if (Number.isInteger(value) && value >= -1) safe[key] = value;
@@ -656,7 +656,7 @@ async function flushPhase(apiClient, record, phase) {
 /**
  * Starts and persists a video-startup trace before the caller begins an async
  * operation. The generated id is safe on the app's plain-HTTP LAN origin.
- * @param {{itemId?: string, serverId?: string, startupTraceId?: string, apiClient?: object, stage?: string}} options Trace identity and first pending stage.
+ * @param {{itemId?: string, serverId?: string, startupTraceId?: string, apiClient?: object, stage?: string, fields?: object, element?: HTMLMediaElement}} options Trace identity and first pending stage.
  * @returns {string|undefined} Trace id, or undefined when trace creation fails.
  */
 export function beginPlaybackStartupTrace(options = {}) {
@@ -679,10 +679,10 @@ export function beginPlaybackStartupTrace(options = {}) {
             pendingStage: ALLOWED_STAGES.has(options.stage) ? options.stage : 'route',
             events: [],
             phaseState: {},
-            mediaSnapshot: {}
+            mediaSnapshot: options.element ? mediaSnapshot(options.element) : {}
         };
         monotonicStarts.set(attemptId, monotonicNow());
-        appendEvent(record, record.pendingStage, { outcome: 'begin' });
+        appendEvent(record, record.pendingStage, { ...options.fields, outcome: 'begin' });
         state.incidents.push(record);
         const persisted = writeState(state);
         bindLifecycleListeners();
@@ -691,7 +691,7 @@ export function beginPlaybackStartupTrace(options = {}) {
             return undefined;
         }
         if (options.apiClient) apiClients.set(attemptId, options.apiClient);
-        armWatchdog(attemptId);
+        if (options.stage !== 'recovery-stall') armWatchdog(attemptId);
         if (options.apiClient && state.incidents.some(item => item.attemptId !== attemptId && hasPendingUpload(item))) {
             void flushPendingPlaybackStartupTraces(options.apiClient);
         }
@@ -755,6 +755,19 @@ export function resumePlaybackStartupTrace(attemptId) {
  * @param {object} [fields] Allowlisted fields, normally numeric httpStatus.
  */
 export function failPlaybackStartupTrace(attemptId, stage, fields = {}) {
+    recordPlaybackIncident(attemptId, stage, { ...fields, outcome: 'rejected' });
+}
+
+/**
+ * Uploads the complete recovery incident, including successful resumes.
+ * @param {string|undefined} attemptId Recovery's trace id.
+ * @param {object} fields Sanitized recovery outcome and cause.
+ */
+export function finishPlaybackRecoveryTrace(attemptId, fields) {
+    recordPlaybackIncident(attemptId, 'recovery-outcome', fields);
+}
+
+function recordPlaybackIncident(attemptId, stage, fields) {
     if (!attemptId) return;
     try {
         const state = readState();
@@ -762,7 +775,7 @@ export function failPlaybackStartupTrace(attemptId, stage, fields = {}) {
         if (!record) return;
         record.status = 'incident';
         record.phaseState.incident ||= { deliveries: 0, acknowledged: false };
-        appendEvent(record, stage, { ...fields, outcome: 'rejected' }, !OBSERVATIONAL_STAGES.has(stage));
+        appendEvent(record, stage, fields, !OBSERVATIONAL_STAGES.has(stage));
         record.mediaSnapshot ||= {};
         writeState(state);
         const timer = timers.get(attemptId);

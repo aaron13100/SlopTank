@@ -17,6 +17,57 @@ import CookieSessionApiClient from './CookieSessionApiClient';
 import { compareVersions } from './utils/compareVersions';
 
 const DEFAULT_CONNECTION_TIMEOUT = 20000;
+const WEBSOCKET_RETRY_DELAYS_MS = [1000, 2000, 5000, 10000, 30000];
+
+function bindWebSocketReconnect(apiClient, canReconnect, onReconnected) {
+    let retryIndex = 0;
+    let timer;
+    let hasOpened = apiClient.isMessageChannelOpen();
+
+    function onClose() {
+        if (!canReconnect() || timer !== undefined || apiClient.isWebSocketOpenOrConnecting()) return;
+        timer = setTimeout(reconnect, WEBSOCKET_RETRY_DELAYS_MS[retryIndex]);
+        retryIndex = Math.min(retryIndex + 1, WEBSOCKET_RETRY_DELAYS_MS.length - 1);
+    }
+
+    function reconnect() {
+        clearTimeout(timer);
+        timer = undefined;
+        if (!canReconnect()) return;
+        apiClient.ensureWebSocket();
+        // The SDK can fail before creating a socket, leaving no close event.
+        if (!apiClient.isWebSocketOpenOrConnecting()) onClose();
+    }
+
+    function onOpen() {
+        clearTimeout(timer);
+        timer = undefined;
+        const reconnected = hasOpened || retryIndex > 0;
+        retryIndex = 0;
+        hasOpened = true;
+        if (reconnected && canReconnect()) onReconnected();
+    }
+
+    function onVisibilityChange() {
+        if (document.visibilityState === 'visible') reconnect();
+    }
+
+    events.on(apiClient, 'websocketclose', onClose);
+    events.on(apiClient, 'websocketopen', onOpen);
+    window.addEventListener('online', reconnect);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    return {
+        reconnect,
+        detach() {
+            clearTimeout(timer);
+            events.off(apiClient, 'websocketclose', onClose);
+            events.off(apiClient, 'websocketopen', onOpen);
+            window.removeEventListener('online', reconnect);
+            document.removeEventListener('visibilitychange', onVisibilityChange);
+        }
+    };
+}
 
 class ExternalCookieLoginError extends Error {
     constructor(code, message) {
@@ -73,6 +124,15 @@ export default class ConnectionManager {
 
         const self = this;
         this._apiClients = [];
+        let socketConnection;
+
+        function detachSocketReconnect(apiClient = socketConnection?.apiClient) {
+            if (socketConnection?.apiClient !== apiClient) return;
+            socketConnection?.detach();
+            socketConnection = undefined;
+        }
+
+        self.reconnectWebSocket = () => socketConnection?.reconnect();
 
         // Set the minimum version to match the SDK
         self._minServerVersion = MINIMUM_VERSION;
@@ -142,6 +202,7 @@ export default class ConnectionManager {
         self.clearData = () => {
             console.log('connection manager clearing data');
 
+            detachSocketReconnect();
             const credentials = credentialProvider.credentials();
             credentials.Servers = [];
             credentialProvider.credentials(credentials);
@@ -221,11 +282,24 @@ export default class ConnectionManager {
             }
             apiClient.enableAutomaticBitrateDetection = options.enableAutomaticBitrateDetection;
 
-            if (options.enableWebSocket !== false) {
-                console.log('calling apiClient.ensureWebSocket');
-
-                apiClient.ensureWebSocket();
+            if (options.enableWebSocket === false || !apiClient.isWebSocketSupported()) {
+                detachSocketReconnect(apiClient);
+                return;
             }
+            const userId = apiClient.getCurrentUserId();
+            if (socketConnection?.apiClient !== apiClient || socketConnection.userId !== userId) {
+                detachSocketReconnect();
+                socketConnection = {
+                    apiClient,
+                    userId,
+                    ...bindWebSocketReconnect(apiClient, () =>
+                        !!userId && apiClient.getCurrentUserId() === userId
+                            && !!(apiClient.accessToken() || apiClient.isExternalCookieSession?.())
+                            && (!self.currentApiClient || self.currentApiClient() === apiClient),
+                    () => events.trigger(self, 'websocketreconnected', [apiClient]))
+                };
+            }
+            apiClient.ensureWebSocket();
         }
 
         function onLocalUserSignIn(server, serverUrl, user) {
@@ -236,6 +310,7 @@ export default class ConnectionManager {
             const promise = self.onLocalUserSignedIn ? self.onLocalUserSignedIn.call(self, user) : Promise.resolve();
 
             return promise.then(() => {
+                self.reconnectWebSocket();
                 events.trigger(self, 'localusersignedin', [user]);
             });
         }
@@ -395,6 +470,7 @@ export default class ConnectionManager {
         };
 
         function logoutOfServer(apiClient) {
+            detachSocketReconnect(apiClient);
             invalidateBootstrapCurrentUser(apiClient);
             const serverInfo = apiClient.serverInfo() || {};
 
@@ -778,6 +854,7 @@ export default class ConnectionManager {
 
             let server = credentialProvider.credentials().Servers.filter((s) => s.Id === serverId);
             server = server.length ? server[0] : null;
+            if (socketConnection?.apiClient.serverId() === serverId) detachSocketReconnect();
 
             return new Promise((resolve) => {
                 function onDone() {

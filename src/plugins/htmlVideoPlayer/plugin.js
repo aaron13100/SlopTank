@@ -53,10 +53,13 @@ import { isHls } from '../../utils/mediaSource.ts';
 import { loadDynamicModule } from 'utils/dynamicImport';
 import { copyDocumentStyles } from '../../utils/documentPipStyles';
 import {
+    beginPlaybackStartupTrace,
     completePlaybackStartupTrace,
     failPlaybackStartupTrace,
+    finishPlaybackRecoveryTrace,
     recordPlaybackStartupTrace
 } from '../../components/playback/playbackStartupTrace';
+import { attachStallRecovery } from './stallRecovery';
 
 const startupTraceIdsByElement = new WeakMap();
 const startupTraceListeners = new WeakSet();
@@ -357,6 +360,10 @@ export class HtmlVideoPlayer {
      * @type {number | null}
      */
     #audioTrackIndexToSetOnPlaying;
+    /** @type {ReturnType<typeof attachStallRecovery> | undefined} */
+    #stallRecovery;
+    /** @type {HTMLElement | undefined} */
+    #connectionLostMessage;
     /**
      * @type {any | null | undefined}
      */
@@ -709,6 +716,7 @@ export class HtmlVideoPlayer {
      * @private
      */
     async setCurrentSrc(elem, options) {
+        this.#detachStallRecovery();
         elem.removeEventListener('error', this.onError);
 
         let val = options.url;
@@ -778,9 +786,82 @@ export class HtmlVideoPlayer {
             return applySrc(elem, val, options).then(() => {
                 this.#currentSrc = val;
 
-                return playWithPromise(elem, this.onError);
+                if (options.playMethod !== 'DirectPlay' || (window.Windows && options.mediaSource.IsLocal)) {
+                    return playWithPromise(elem, this.onError);
+                }
+
+                this.#attachStallRecovery(elem, options);
+                return playWithPromise(elem, this.onError).catch(error => {
+                    throw elem.error?.code === 2 ? MediaError.NETWORK_ERROR : error;
+                });
             });
         }
+    }
+
+    #attachStallRecovery(elem, { item }) {
+        const src = elem.src;
+        let traceId;
+
+        this.#stallRecovery = attachStallRecovery(elem, {
+            getResumeTicks: () => Math.round((elem.currentTime || this.#currentTime || 0) * 10000000),
+            reload: () => {
+                this.#connectionLostMessage?.remove();
+                this.#connectionLostMessage = undefined;
+                elem.src = src;
+                elem.load();
+            },
+            onGiveUp: (cause, retry) => this.#showConnectionLost(cause, retry),
+            trace: (stage, fields) => {
+                if (stage === 'recovery-stall') {
+                    traceId = beginPlaybackStartupTrace({
+                        stage,
+                        itemId: item?.Id,
+                        apiClient: item?.ServerId ? ServerConnections.getApiClient(item.ServerId) : undefined,
+                        fields,
+                        element: elem
+                    });
+                } else if (stage === 'recovery-outcome') {
+                    finishPlaybackRecoveryTrace(traceId, { ...fields, currentTime: elem.currentTime });
+                } else {
+                    recordPlaybackStartupTrace(traceId, stage, fields, elem);
+                }
+            }
+        });
+    }
+
+    #showConnectionLost({ mediaErrorCode, stallDurationMs }, retry) {
+        const message = document.createElement('div');
+        message.className = 'videoPlayerConnectionLost';
+        const label = document.createElement('span');
+        label.setAttribute('role', 'alert');
+        const cause = mediaErrorCode
+            ? globalize.translate('PlaybackMediaErrorCode', mediaErrorCode)
+            : globalize.translate('PlaybackNoDataForSeconds', Math.round(stallDurationMs / 1000));
+        label.textContent = `${globalize.translate('PlaybackConnectionLost')} (${cause})`;
+
+        const button = document.createElement('button', { is: 'emby-button' });
+        button.className = 'raised button-submit';
+        button.type = 'button';
+        button.textContent = globalize.translate('Retry');
+        button.addEventListener('click', () => {
+            button.disabled = true;
+            retry();
+        });
+        message.append(label, button);
+        this.#videoDialog?.appendChild(message);
+        this.#connectionLostMessage = message;
+    }
+
+    #detachStallRecovery() {
+        this.#stallRecovery?.detach();
+        this.#stallRecovery = undefined;
+        this.#connectionLostMessage?.remove();
+        this.#connectionLostMessage = undefined;
+    }
+
+    /** Route a direct-play network error from the playback lifecycle to this source. */
+    recoverFromPlaybackNetworkError(streamInfo) {
+        return streamInfo === this._currentPlayOptions && this.#stallRecovery?.handleMediaError(2);
     }
 
     setSubtitleStreamIndex(index) {
@@ -1121,6 +1202,9 @@ export class HtmlVideoPlayer {
     }
 
     stop(destroyPlayer, options) {
+        const resumeTicks = this.#stallRecovery?.resumeTicks;
+        if (resumeTicks !== undefined) this.#currentTime = resumeTicks / 10000000;
+        this.#detachStallRecovery();
         const elem = this.#mediaElement;
         const src = this.#currentSrc;
 
@@ -1142,6 +1226,7 @@ export class HtmlVideoPlayer {
     }
 
     destroy(options) {
+        this.#detachStallRecovery();
         this.setSubtitleOffset.cancel();
         this.clearSubtitleAppearancePreview();
         this.exitDocumentPictureInPicture();
@@ -1210,6 +1295,7 @@ export class HtmlVideoPlayer {
      * @param e {Event} The event received from the `<video>` element
      */
     onEnded = (e) => {
+        this.#detachStallRecovery();
         /**
          * @type {HTMLMediaElement}
          */
@@ -1472,6 +1558,8 @@ export class HtmlVideoPlayer {
         const errorCode = elem.error ? (elem.error.code || 0) : 0;
         const errorMessage = elem.error ? (elem.error.message || '') : '';
         console.error(`media element error: ${errorCode} ${errorMessage}`);
+
+        if (this.#stallRecovery?.handleMediaError(errorCode)) return;
 
         let type;
 
@@ -3112,6 +3200,9 @@ export class HtmlVideoPlayer {
                 mediaElement.currentTime = val / 1000;
                 return;
             }
+
+            const resumeTicks = this.#stallRecovery?.resumeTicks;
+            if (resumeTicks !== undefined) return resumeTicks / 10000;
 
             const currentTime = this.#currentTime;
             if (currentTime) {

@@ -21,6 +21,7 @@
  */
 
 import { MediaType } from '@jellyfin/sdk/lib/generated-client/models/media-type';
+import { MediaError } from 'types/mediaError';
 
 import Events from '../../utils/events.ts';
 import { currentTimeMs } from 'utils/clock';
@@ -43,12 +44,11 @@ export function createPlaybackLifecycle(context) {
 
     /**
      * @param {object} streamInfo
-     * @param {MediaError} errorType
      * @param {boolean} currentlyPreventsVideoStreamCopy
      * @param {boolean} currentlyPreventsAudioStreamCopy
      * @returns {boolean} Returns true if the stream should be retried by transcoding.
      */
-    function enablePlaybackRetryWithTranscoding(streamInfo, errorType, currentlyPreventsVideoStreamCopy, currentlyPreventsAudioStreamCopy) {
+    function enablePlaybackRetryWithTranscoding(streamInfo, currentlyPreventsVideoStreamCopy, currentlyPreventsAudioStreamCopy) {
         return streamInfo.mediaSource.SupportsTranscoding
             && (!currentlyPreventsVideoStreamCopy || !currentlyPreventsAudioStreamCopy);
     }
@@ -184,20 +184,24 @@ export function createPlaybackLifecycle(context) {
 
         console.warn('[playbackmanager] onPlaybackError:', e, error);
 
-        const streamInfo = error.streamInfo || context.state.getPlayerData(player).streamInfo;
+        const playerData = context.state.getPlayerData(player);
+        const streamInfo = error.streamInfo || playerData.streamInfo;
+        const isDirectPlayNetworkError = streamInfo?.playMethod === 'DirectPlay' && errorType === MediaError.NETWORK_ERROR;
+        if (isDirectPlayNetworkError && player.recoverFromPlaybackNetworkError?.(streamInfo)) return;
 
-        if (streamInfo?.url) {
-            const isAlreadyFallbacking = streamInfo.url.toLowerCase().includes('transcodereasons');
+        if (streamInfo?.url && !isDirectPlayNetworkError) {
+            if (streamInfo.playbackFallbackAttempted && playerData.isChangingStream) return;
+            const isAlreadyFallbacking = streamInfo.playbackFallbackAttempted || streamInfo.url.toLowerCase().includes('transcodereasons');
             const currentlyPreventsVideoStreamCopy = streamInfo.url.toLowerCase().indexOf('allowvideostreamcopy=false') !== -1;
             const currentlyPreventsAudioStreamCopy = streamInfo.url.toLowerCase().indexOf('allowaudiostreamcopy=false') !== -1;
 
             // Auto switch to transcoding
-            if (enablePlaybackRetryWithTranscoding(streamInfo, errorType, currentlyPreventsVideoStreamCopy, currentlyPreventsAudioStreamCopy)) {
+            if (!isAlreadyFallbacking && enablePlaybackRetryWithTranscoding(streamInfo, currentlyPreventsVideoStreamCopy, currentlyPreventsAudioStreamCopy)) {
                 const startTime = context.state.getCurrentTicks(player) || streamInfo.playerStartPositionTicks;
-                const isRemoteSource = streamInfo.item.LocationType === 'Remote';
                 // force transcoding and only allow remuxing for remote source like liveTV, but only for initial trial
-                const tryVideoStreamCopy = isRemoteSource && !isAlreadyFallbacking;
+                const tryVideoStreamCopy = streamInfo.item.LocationType === 'Remote';
 
+                streamInfo.playbackFallbackAttempted = true;
                 context.streams.changeStream(player, startTime, {
                     EnableDirectPlay: false,
                     EnableDirectStream: tryVideoStreamCopy,

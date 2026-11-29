@@ -202,6 +202,9 @@ export function createPlaybackStreamController(context) {
                     streamInfo.alreadyOnVideoOsd = currentPlayOptions.alreadyOnVideoOsd;
                     streamInfo.lastMediaInfoQuery = lastMediaInfoQuery;
                     streamInfo.resetSubtitleOffset = false;
+                    // Keep the fallback bound even if this server omits TranscodeReasons.
+                    streamInfo.playbackFallbackAttempted = playerData.streamInfo?.playbackFallbackAttempted
+                        && (params.EnableDirectPlay === false || streamInfo.playSessionId === playSessionId);
 
                     if (!streamInfo.url) {
                         clearPendingStreamChange(playerData, streamChangeId);

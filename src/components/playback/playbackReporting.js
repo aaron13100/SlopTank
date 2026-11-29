@@ -56,6 +56,8 @@ export function createPlaybackReporting(context) {
         // Notify that report has been sent
         reportPlaybackPromise.then(() => {
             Events.trigger(manager, 'reportplayback', [true]);
+        }, error => {
+            console.debug(`[playbackmanager] ${method} failed`, error);
         });
     }
 
@@ -91,14 +93,23 @@ export function createPlaybackReporting(context) {
     function startPlaybackProgressTimer(player) {
         stopPlaybackProgressTimer(player);
 
-        player._progressInterval = setInterval(onPlayerProgressInterval.bind(player), 10000);
+        const onReconnected = (_event, apiClient) => {
+            if (manager._currentPlayer === player && manager.isPlaying(player)
+                && manager.currentItem(player)?.ServerId === apiClient.serverId()) {
+                sendProgressUpdate(player, 'timeupdate');
+            }
+        };
+        const interval = setInterval(onPlayerProgressInterval.bind(player), 10000);
+        Events.on(context.serverConnections, 'websocketreconnected', onReconnected);
+        player._stopProgressReporting = () => {
+            clearInterval(interval);
+            Events.off(context.serverConnections, 'websocketreconnected', onReconnected);
+        };
     }
 
     function stopPlaybackProgressTimer(player) {
-        if (player._progressInterval) {
-            clearInterval(player._progressInterval);
-            player._progressInterval = null;
-        }
+        player._stopProgressReporting?.();
+        player._stopProgressReporting = null;
     }
 
     function sendProgressUpdate(player, progressEventName, reportPlaylist) {

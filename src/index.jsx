@@ -106,7 +106,7 @@ build: ${__JF_BUILD_VERSION__}`);
 
     // Establish the websocket connection
     Events.on(appHost, 'resume', () => {
-        ServerConnections.currentApiClient()?.ensureWebSocket();
+        ServerConnections.reconnectWebSocket();
     });
 
     // Register API request error handlers
