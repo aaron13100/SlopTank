@@ -1,4 +1,4 @@
-
+// SlopTank modification notice: added or changed by SlopTank on 2026-11-29.
 /**
  * Module for building cards from item data.
  * @module components/cardBuilder/chaptercardbuilder
@@ -7,6 +7,7 @@
 import escapeHtml from 'escape-html';
 
 import { ServerConnections } from 'lib/jellyfin-apiclient';
+import { getItemImageUrl } from 'utils/image/itemImageUrl';
 import datetime from '../../scripts/datetime';
 import imageLoader from '../images/imageLoader';
 import layoutManager from '../layoutManager';
@@ -68,22 +69,15 @@ function buildChapterCardsHtml(item, chapters, options) {
     return html;
 }
 
-function getImgUrl({ Id }, { ImageTag }, index, maxWidth, apiClient) {
-    if (ImageTag) {
-        return apiClient.getScaledImageUrl(Id, {
-
-            maxWidth: maxWidth,
-            tag: ImageTag,
-            type: 'Chapter',
-            index
-        });
-    }
-
-    return null;
-}
-
 function buildChapterCard(item, apiClient, chapter, index, { width, coverImage }, className, shape) {
-    const imgUrl = getImgUrl(item, chapter, index, width || 400, apiClient);
+    const imgUrl = getItemImageUrl(apiClient, {
+        itemId: item.Id,
+        imageType: 'Chapter',
+        tag: chapter.ImageTag,
+        cssWidth: width || 400,
+        devicePixelRatio: window.devicePixelRatio || 1,
+        index
+    })?.url;
 
     let cardImageContainerClass = 'cardContent cardContent-shadow cardImageContainer chapterCardImageContainer';
     if (coverImage) {

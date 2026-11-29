@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-09-24, 2026-11-02, 2026-11-15.
+// SlopTank modification notice: added or changed by SlopTank on 2026-09-24, 2026-11-02, 2026-11-15, 2026-11-29.
 /**
  * Builds the playable stream descriptor and stream URLs for an item.
  *
@@ -17,8 +17,9 @@
  */
 
 import { AppFeature } from 'constants/appFeature';
-import { getItemBackdropImageUrl } from '../../utils/jellyfin-apiclient/backdropImage';
 import { currentTimeMs } from 'utils/clock';
+import dom from 'utils/dom';
+import { getItemBackdropImage } from 'utils/jellyfin-apiclient/backdropImage';
 
 /**
  * Creates the playback stream info operations.
@@ -360,9 +361,9 @@ export function createPlaybackStreamInfo(context) {
             title: item.Name
         };
 
-        const backdropUrl = getItemBackdropImageUrl(apiClient, item, {}, true);
-        if (backdropUrl) {
-            resultInfo.backdropUrl = backdropUrl;
+        const backdrop = getItemBackdropImage(apiClient, item, dom.getWindowSize().innerWidth, true);
+        if (backdrop) {
+            resultInfo.backdropUrl = backdrop.url;
         }
 
         return resultInfo;

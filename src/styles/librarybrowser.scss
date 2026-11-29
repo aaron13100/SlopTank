@@ -1,3 +1,4 @@
+// SlopTank modification notice: added or changed by SlopTank on 2026-11-29.
 @use 'mixins' as *;
 
 // The padding of the header content on mobile needs to be adjusted
@@ -515,6 +516,12 @@
     @media all and (max-width: 68.75em) {
         display: none;
     }
+}
+
+.detailHeroImage {
+    position: absolute;
+    inset: 0;
+    background: inherit;
 }
 
 .criticReview:first-child {
