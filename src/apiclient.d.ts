@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-09-08, 2026-09-09.
+// SlopTank modification notice: added or changed by SlopTank on 2026-09-08, 2026-09-09, 2026-11-29.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 declare module 'jellyfin-apiclient' {
     import type {
@@ -320,6 +320,7 @@ declare module 'jellyfin-apiclient' {
         Servers: any[]
         State: ConnectionState
         SystemInfo?: PublicSystemInfo
+        Error?: unknown
     }
 
     class ConnectionManager {

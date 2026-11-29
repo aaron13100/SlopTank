@@ -1,3 +1,4 @@
+// SlopTank modification notice: added or changed by SlopTank on 2026-11-29.
 import Alert from '@mui/material/Alert/Alert';
 import AlertTitle from '@mui/material/AlertTitle/AlertTitle';
 import Box from '@mui/material/Box/Box';
@@ -9,19 +10,24 @@ import { useRouteError } from 'react-router-dom';
 
 import loading from 'components/loading/loading';
 import Page from 'components/Page';
+import StartupFailure from 'components/StartupFailure';
 
 interface ErrorBoundaryParams {
     pageClasses?: string[]
+    startup?: boolean
 }
 
 const ErrorBoundary: FC<ErrorBoundaryParams> = ({
-    pageClasses = [ 'libraryPage' ]
+    pageClasses = [ 'libraryPage' ],
+    startup = false
 }) => {
     const error = useRouteError() as Error;
 
     useEffect(() => {
         loading.hide();
     }, []);
+
+    if (startup) return <StartupFailure step='route' error={error} />;
 
     return (
         <Page

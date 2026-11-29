@@ -1,4 +1,5 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-07-28, 2026-09-08, 2026-09-09, 2026-11-15.
+// SlopTank modification notice: added or changed by SlopTank on 2026-07-28, 2026-09-08, 2026-09-09, 2026-11-15, 2026-11-29.
+import { fetchWithTimeout } from 'utils/fetch';
 import type { UserDto } from '@jellyfin/sdk/lib/generated-client';
 import { ImageType } from '@jellyfin/sdk/lib/generated-client/models/image-type';
 import React, { FunctionComponent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -191,12 +192,10 @@ const UserProfile: FunctionComponent = () => {
         const avatar = profileAvatars[avatarIndex];
         const uploadPresetImage = async () => {
             try {
-                const response = await fetch(avatar.image);
-                if (!response.ok) {
-                    throw new Error(`Avatar image request failed with status ${response.status}`);
-                }
-
-                const blob = await response.blob();
+                const blob = await fetchWithTimeout(avatar.image, {}, undefined, response => {
+                    if (!response.ok) return Promise.reject(response);
+                    return response.blob();
+                });
                 const file = new File([ blob ], avatar.filename, {
                     type: blob.type || 'image/png'
                 });

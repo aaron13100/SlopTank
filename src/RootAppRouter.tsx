@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-07-23, 2026-08-03, 2026-08-12, 2026-08-27, 2026-09-08, 2026-09-09, 2026-10-06, 2026-11-15.
+// SlopTank modification notice: added or changed by SlopTank on 2026-07-23, 2026-08-03, 2026-08-12, 2026-08-27, 2026-09-08, 2026-09-09, 2026-10-06, 2026-11-15, 2026-11-29.
 import { ThemeProvider } from '@mui/material/styles';
 import React from 'react';
 import {
@@ -23,6 +23,7 @@ import { WIZARD_APP_ROUTES } from 'apps/wizard/routes/routes';
 import AppHeader from 'components/AppHeader';
 import Backdrop from 'components/Backdrop';
 import ConnectionRequired from 'components/ConnectionRequired';
+import ErrorBoundary from 'components/router/ErrorBoundary';
 import FallbackRoute from 'components/router/FallbackRoute';
 import { SETTING_KEY as LAYOUT_SETTING_KEY } from 'components/layoutManager';
 import BangRedirect from 'components/router/BangRedirect';
@@ -88,6 +89,7 @@ bridgeLegacyHashRoute();
 const router = createBrowserRouter([
     {
         element: <RootAppLayout />,
+        errorElement: <ErrorBoundary startup />,
         children: [
             {
                 // One app-layout instance owns both legacy /web pages and the

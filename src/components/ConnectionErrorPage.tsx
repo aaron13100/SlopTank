@@ -1,10 +1,11 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-03-12, 2026-07-19, 2026-08-03, 2026-09-09.
+// SlopTank modification notice: added or changed by SlopTank on 2026-03-12, 2026-07-19, 2026-08-03, 2026-09-09, 2026-11-29.
 import DOMPurify from 'dompurify';
 import React, { FC, useCallback, useEffect, useState } from 'react';
 
 import { appHost } from 'components/apphost';
 import Page from 'components/Page';
 import toast from 'components/toast/toast';
+import StartupFailure from 'components/StartupFailure';
 import { AppFeature } from 'constants/appFeature';
 import LinkButton from 'elements/emby-button/LinkButton';
 import globalize from 'lib/globalize';
@@ -12,10 +13,12 @@ import { ConnectionState, ServerConnections } from 'lib/jellyfin-apiclient';
 
 interface ConnectionErrorPageProps {
     state: ConnectionState
+    error?: unknown
 }
 
 const ConnectionErrorPage: FC<ConnectionErrorPageProps> = ({
-    state
+    state,
+    error
 }) => {
     const [ title, setTitle ] = useState<string>();
     const [ htmlMessage, setHtmlMessage ] = useState<string>();
@@ -51,12 +54,20 @@ const ConnectionErrorPage: FC<ConnectionErrorPageProps> = ({
                 ));
                 setMessage(undefined);
                 return;
-            case ConnectionState.Unavailable:
-                setTitle(globalize.translate('HeaderServerUnavailable'));
-                setHtmlMessage(undefined);
-                setMessage(globalize.translate('MessageUnableToConnectToServer'));
         }
     }, [ state ]);
+
+    if (state === ConnectionState.Unavailable) {
+        return (
+            <StartupFailure step='connect' error={error ?? { code: 'SERVER_UNAVAILABLE' }}>
+                {appHost.supports(AppFeature.MultiServer) && (
+                    <LinkButton className='raised' href='/web/selectserver'>
+                        {globalize.translate('ButtonChangeServer')}
+                    </LinkButton>
+                )}
+            </StartupFailure>
+        );
+    }
 
     if (!title) return;
 

@@ -1,3 +1,5 @@
+// SlopTank modification notice: added or changed by SlopTank on 2026-11-29.
+import { formatStartupFailure } from 'utils/startupFailure';
 import escapeHtml from 'escape-html';
 import loading from '../../../components/loading/loading';
 import { appRouter } from '../../../components/router/appRouter';
@@ -132,6 +134,9 @@ export default function (view, params) {
                 default:
                     showServerConnectionFailure();
             }
+        }).catch(error => {
+            loading.hide();
+            alertText(formatStartupFailure('connect', error));
         });
     }
 

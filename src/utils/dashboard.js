@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-08-11, 2026-09-08, 2026-09-09.
+// SlopTank modification notice: added or changed by SlopTank on 2026-08-11, 2026-09-08, 2026-09-09, 2026-11-29.
 import { appHost } from 'components/apphost';
 import * as viewContainer from 'components/viewContainer';
 import { AppFeature } from 'constants/appFeature';
@@ -16,6 +16,7 @@ import { setBackdropTransparency } from '../components/backdrop/backdrop';
 import DirectoryBrowser from '../components/directorybrowser/directorybrowser';
 import dialogHelper from '../components/dialogHelper/dialogHelper';
 import itemIdentifier from '../components/itemidentifier/itemidentifier';
+import { fetchWithTimeout } from './fetch';
 import { getLocationSearch } from './url.ts';
 import { queryClient } from './query/queryClient';
 import { rememberPublicSystemInfo } from './publicSystemInfoHandoff';
@@ -54,42 +55,28 @@ export async function serverAddress() {
         urls.push(url);
     }
 
-    console.debug('URL candidates:', urls);
+    const candidates = await Promise.allSettled(urls.map(async url => {
+        const config = await fetchWithTimeout(`${url}/System/Info/Public`, { cache: 'no-cache' }, 10_000, async response => {
+            if (!response.ok) throw response;
+            const info = await response.json();
+            if (!info || typeof info !== 'object') {
+                throw new TypeError('Public system info response must be an object');
+            }
+            return info;
+        });
+        return { url, config };
+    }));
 
-    const promises = urls.map(url => {
-        return fetch(`${url}/System/Info/Public`, { cache: 'no-cache' })
-            .then(async resp => {
-                if (!resp.ok) {
-                    return;
-                }
+    const configs = candidates
+        .filter(result => result.status === 'fulfilled')
+        .map(result => result.value);
+    const selection = configs.find(result => !result.config.StartupWizardCompleted) || configs[0];
+    if (!selection) {
+        throw candidates[0].reason;
+    }
 
-                let config;
-                try {
-                    config = await resp.json();
-                } catch {
-                    return;
-                }
-
-                return {
-                    url,
-                    config
-                };
-            }).catch(error => {
-                console.error(error);
-            });
-    });
-
-    return Promise.all(promises).then(responses => {
-        return responses.filter(obj => obj?.config);
-    }).then(configs => {
-        const selection = configs.find(obj => !obj.config.StartupWizardCompleted) || configs[0];
-        if (selection) {
-            rememberPublicSystemInfo(selection.url, selection.config);
-        }
-        return selection?.url;
-    }).catch(error => {
-        console.error(error);
-    });
+    rememberPublicSystemInfo(selection.url, selection.config);
+    return selection.url;
 }
 
 export function getCurrentUserId() {

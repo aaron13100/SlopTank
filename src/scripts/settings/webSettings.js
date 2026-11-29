@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-07-31, 2026-09-08, 2026-09-09.
+// SlopTank modification notice: added or changed by SlopTank on 2026-07-31, 2026-09-08, 2026-09-09, 2026-11-29.
 import DefaultConfig from '../../config.json';
 import fetchLocal from '../../utils/fetchLocal.ts';
 import { trimTrailingSlashes } from '../../utils/url.ts';
@@ -11,15 +11,10 @@ export async function getConfig() {
     if (!configPromise) {
         configPromise = (async () => {
             try {
-                const response = await fetchLocal('config.json', {
-                    cache: 'no-store'
+                data = await fetchLocal('config.json', { cache: 'no-store' }, response => {
+                    if (!response.ok) return Promise.reject(response);
+                    return response.json();
                 });
-
-                if (!response.ok) {
-                    throw new Error('network response was not ok');
-                }
-
-                data = await response.json();
             } catch (error) {
                 console.warn('failed to fetch the web config file:', error);
                 data = DefaultConfig;

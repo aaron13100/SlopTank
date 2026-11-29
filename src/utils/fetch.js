@@ -1,5 +1,6 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-11-15.
-export function getFetchPromise(request) {
+// SlopTank modification notice: added or changed by SlopTank on 2026-11-15, 2026-11-29.
+/** Prepare an AJAX request and optionally consume its response within the deadline. */
+export function getFetchPromise(request, readResponse) {
     const headers = request.headers || {};
 
     if (request.dataType === 'json') {
@@ -9,7 +10,8 @@ export function getFetchPromise(request) {
     const fetchRequest = {
         headers: headers,
         method: request.type,
-        credentials: 'same-origin'
+        credentials: 'same-origin',
+        signal: request.signal
     };
 
     if (request.redirect) {
@@ -41,36 +43,74 @@ export function getFetchPromise(request) {
         }
     }
 
-    if (!request.timeout) {
-        return fetch(url, fetchRequest);
-    }
-
-    return fetchWithTimeout(url, fetchRequest, request.timeout);
+    return fetchWithTimeout(url, fetchRequest, request.timeout, readResponse);
 }
 
-function fetchWithTimeout(url, options, timeoutMs) {
-    console.debug(`fetchWithTimeout: timeoutMs: ${timeoutMs}, url: ${url}`);
+/** Keep the request path and omit credentials, query parameters and fragments. */
+export function safeRequestUrl(url) {
+    try {
+        const address = new URL(url, typeof document === 'undefined' ? undefined : document.baseURI);
+        return address.origin === 'null' ? address.pathname : address.origin + address.pathname;
+    } catch (error) {
+        console.debug('[fetch] Could not parse request URL', error.name);
+        return '(invalid URL)';
+    }
+}
 
-    return new Promise(function (resolve, reject) {
-        const timeout = setTimeout(reject, timeoutMs);
+/** The application HTTP deadline expired and its request was aborted. */
+export class RequestTimeoutError extends Error {
+    constructor(url, elapsedMs) {
+        const safeUrl = safeRequestUrl(url);
+        super(`TIMEOUT after ${elapsedMs} ms requesting ${safeUrl}`);
+        Object.setPrototypeOf(this, RequestTimeoutError.prototype);
+        this.name = 'RequestTimeoutError';
+        this.code = 'TIMEOUT';
+        this.url = safeUrl;
+        this.elapsedMs = elapsedMs;
+    }
+}
 
-        options = options || {};
-        options.credentials = 'same-origin';
+/**
+ * Fetch with a deadline and preserve cancellation from an optional caller signal.
+ * Pass a response reader to cover the body as well as the response headers.
+ * @overload
+ * @param {string | URL} url
+ * @param {RequestInit} [options]
+ * @param {number} [timeoutMs]
+ * @returns {Promise<Response>}
+ */
+/**
+ * @template T
+ * @overload
+ * @param {string | URL} url
+ * @param {RequestInit} options
+ * @param {number | undefined} timeoutMs
+ * @param {(response: Response) => T | Promise<T>} readResponse
+ * @returns {Promise<T>}
+ */
+export async function fetchWithTimeout(url, options = {}, timeoutMs = 30_000, readResponse) {
+    const controller = new AbortController();
+    const signal = options.signal;
+    const abort = () => controller.abort(signal?.reason);
+    if (signal?.aborted) abort();
+    else signal?.addEventListener('abort', abort, { once: true });
 
-        fetch(url, options).then(function (response) {
-            clearTimeout(timeout);
-
-            console.debug(`fetchWithTimeout: succeeded connecting to url: ${url}`);
-
-            resolve(response);
-        }, function (error) {
-            clearTimeout(timeout);
-
-            console.debug(`fetchWithTimeout: timed out connecting to url: ${url}`);
-
-            reject(error);
-        });
+    const start = performance.now();
+    let timer;
+    const deadline = new Promise((_, reject) => {
+        timer = setTimeout(() => {
+            controller.abort();
+            reject(new RequestTimeoutError(url, Math.round(performance.now() - start)));
+        }, timeoutMs);
     });
+
+    try {
+        const request = fetch(url, { ...options, signal: controller.signal });
+        return await Promise.race([readResponse ? request.then(readResponse) : request, deadline]);
+    } finally {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', abort);
+    }
 }
 
 /**
@@ -85,30 +125,24 @@ function paramsToString(params) {
         .join('&');
 }
 
+/** Issue an AJAX request and preserve its HTTP response on failure. */
 export function ajax(request) {
     if (!request) {
-        throw new Error('Request cannot be null');
+        throw new TypeError('Request cannot be null');
     }
 
     request.headers = request.headers || {};
 
-    console.debug(`requesting url: ${request.url}`);
-
-    return getFetchPromise(request).then(function (response) {
-        console.debug(`response status: ${response.status}, url: ${request.url}`);
-        if (response.status < 400) {
-            if (request.dataType === 'json' || request.headers.accept === 'application/json') {
-                return response.json();
-            } else if (request.dataType === 'text' || (response.headers.get('Content-Type') || '').toLowerCase().startsWith('text/')) {
-                return response.text();
-            } else {
-                return response;
-            }
-        } else {
+    return getFetchPromise(request, response => {
+        if (response.status >= 400) {
             return Promise.reject(response);
         }
-    }, function (err) {
-        console.error(`request failed to url: ${request.url}`);
-        throw err;
+        if (request.dataType === 'json' || request.headers.accept === 'application/json') {
+            return response.json();
+        }
+        if (request.dataType === 'text' || (response.headers.get('Content-Type') || '').toLowerCase().startsWith('text/')) {
+            return response.text();
+        }
+        return response;
     });
 }

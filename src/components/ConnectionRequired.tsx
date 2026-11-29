@@ -1,13 +1,15 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-08-03, 2026-09-08, 2026-09-09.
-import React, { FunctionComponent, ReactNode, useCallback, useEffect, useState } from 'react';
+// SlopTank modification notice: added or changed by SlopTank on 2026-08-03, 2026-09-08, 2026-09-09, 2026-11-29.
+import React, { type FunctionComponent, type ReactNode, useEffect, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import type { ApiClient, ConnectResponse } from 'jellyfin-apiclient';
 
 import { ConnectionState, ServerConnections } from 'lib/jellyfin-apiclient';
 import { getBootstrapCurrentUser } from 'utils/bootstrapCurrentUser';
+import { runStartupStep } from 'utils/startupStep';
 
 import ConnectionErrorPage from './ConnectionErrorPage';
 import Loading from './loading/LoadingComponent';
+import StartupFailure from './StartupFailure';
 
 enum AccessLevel {
     /** Requires a user with administrator access */
@@ -34,7 +36,7 @@ type ConnectionRequiredProps = {
     children?: ReactNode
 };
 
-const ERROR_STATES = [
+const CONNECTION_ERROR_STATES = [
     ConnectionState.ServerMismatch,
     ConnectionState.ServerUpdateNeeded,
     ConnectionState.Unavailable
@@ -51,178 +53,120 @@ const getPublicSystemInfo = (
     return apiClient.getPublicSystemInfo();
 };
 
+type ConnectionLocation = Pick<Location, 'pathname' | 'search'>;
+
+type ConnectionOutcome =
+    | { kind: 'ready', apiClient?: ApiClient }
+    | { kind: 'redirect', path: string, apiClient?: ApiClient }
+    | { kind: 'connection-error', response: ConnectResponse };
+
+type ConnectionCheck =
+    | { kind: 'checking' }
+    | { kind: 'finished', level: AccessLevelValue, outcome: Exclude<ConnectionOutcome, { kind: 'redirect' }> }
+    | { kind: 'failed', level: AccessLevelValue, error: unknown };
+
+function bounce(connection: ConnectResponse, { pathname, search }: ConnectionLocation): ConnectionOutcome {
+    if (CONNECTION_ERROR_STATES.includes(connection.State)) {
+        return { kind: 'connection-error', response: connection };
+    }
+
+    switch (connection.State) {
+        case ConnectionState.SignedIn:
+            return { kind: 'redirect', path: BounceRoutes.Home };
+        case ConnectionState.ServerSignIn: {
+            if (pathname === BounceRoutes.Login) return { kind: 'ready' };
+            const url = encodeURIComponent(pathname + search);
+            return { kind: 'redirect', path: `${BounceRoutes.Login}?serverid=${connection.ApiClient.serverId()}&url=${url}` };
+        }
+        case ConnectionState.ServerSelection:
+            return pathname === BounceRoutes.SelectServer ?
+                { kind: 'ready' } : { kind: 'redirect', path: BounceRoutes.SelectServer };
+        default:
+            throw new TypeError(`Unexpected connection state: ${connection.State}`);
+    }
+}
+
+async function checkWizardAccess(client: ApiClient | undefined, connection: ConnectResponse | null): Promise<ConnectionOutcome> {
+    if (!client) throw new TypeError('No ApiClient available');
+    const systemInfo = await getPublicSystemInfo(client, connection);
+    return systemInfo?.StartupWizardCompleted ?
+        { kind: 'redirect', path: BounceRoutes.Home } : { kind: 'ready', apiClient: client };
+}
+
+async function checkConnection(level: AccessLevelValue, location: ConnectionLocation): Promise<ConnectionOutcome> {
+    const initialClient = ServerConnections.currentApiClient();
+    const connection = ServerConnections.firstConnection ? null : await ServerConnections.connect();
+    ServerConnections.firstConnection = true;
+
+    if (connection && CONNECTION_ERROR_STATES.includes(connection.State)) {
+        return { kind: 'connection-error', response: connection };
+    }
+
+    const client = connection?.ApiClient || ServerConnections.currentApiClient();
+    if (level === AccessLevel.Wizard) {
+        return checkWizardAccess(client, connection);
+    }
+
+    if (connection && connection.State !== ConnectionState.SignedIn && !initialClient?.isLoggedIn()) {
+        if (connection.State === ConnectionState.ServerSignIn &&
+            !(await getPublicSystemInfo(connection.ApiClient, connection))?.StartupWizardCompleted) {
+            return { kind: 'redirect', path: BounceRoutes.StartWizard, apiClient: connection.ApiClient };
+        }
+        return bounce(connection, location);
+    }
+
+    if ((level === AccessLevel.Admin || level === AccessLevel.User) && !client?.isLoggedIn()) {
+        return bounce(await ServerConnections.connect(), location);
+    }
+
+    if (level === AccessLevel.Admin && client) {
+        const user = await getBootstrapCurrentUser(client);
+        if (!user?.Policy?.IsAdministrator) {
+            return bounce(await ServerConnections.connect(), location);
+        }
+    }
+
+    return { kind: 'ready' };
+}
+
 /**
- * A component that ensures a server connection has been established.
- * Additional parameters exist to verify a user or admin have authenticated.
- * If a condition fails, this component will navigate to the appropriate page.
+ * Establish a server connection and check the route's required access.
+ * A failed connection stays on a retryable screen.
  */
 const ConnectionRequired: FunctionComponent<ConnectionRequiredProps> = ({
     level = 'user',
     children
 }) => {
     const navigate = useNavigate();
-    const location = useLocation();
-
-    const [ errorState, setErrorState ] = useState<ConnectionState>();
-    const [ isLoading, setIsLoading ] = useState(true);
-
-    const navigateIfNotThere = useCallback((route: BounceRoutes) => {
-        // If we try to navigate to the current route, just set isLoading = false
-        if (location.pathname === route) setIsLoading(false);
-        // Otherwise navigate to the route
-        else navigate(route);
-    }, [ location.pathname, navigate ]);
-
-    const bounce = useCallback(async (connectionResponse: ConnectResponse) => {
-        switch (connectionResponse.State) {
-            case ConnectionState.SignedIn:
-                // Already logged in, bounce to the home page
-                console.debug('[ConnectionRequired] already logged in, redirecting to home');
-                navigate(BounceRoutes.Home);
-                return;
-            case ConnectionState.ServerSignIn:
-                // Bounce to the login page
-                if (location.pathname === BounceRoutes.Login) {
-                    setIsLoading(false);
-                } else {
-                    console.debug('[ConnectionRequired] not logged in, redirecting to login page', location);
-                    const url = encodeURIComponent(location.pathname + location.search);
-                    navigate(`${BounceRoutes.Login}?serverid=${connectionResponse.ApiClient.serverId()}&url=${url}`);
-                }
-                return;
-            case ConnectionState.ServerSelection:
-                // Bounce to select server page
-                console.debug('[ConnectionRequired] redirecting to select server page');
-                navigateIfNotThere(BounceRoutes.SelectServer);
-                return;
-        }
-
-        console.warn('[ConnectionRequired] unhandled connection state', connectionResponse.State);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [ navigateIfNotThere, location.pathname, navigate ]);
-
-    const handleWizard = useCallback(async (firstConnection: ConnectResponse | null) => {
-        const apiClient = firstConnection?.ApiClient || ServerConnections.currentApiClient();
-        if (!apiClient) {
-            throw new Error('No ApiClient available');
-        }
-
-        const systemInfo = await getPublicSystemInfo(apiClient, firstConnection);
-        if (systemInfo?.StartupWizardCompleted) {
-            console.info('[ConnectionRequired] startup wizard is complete, redirecting home');
-            navigate(BounceRoutes.Home);
-            return;
-        }
-
-        // Update the current ApiClient
-        ServerConnections.setLocalApiClient(apiClient);
-        setIsLoading(false);
-    }, [ navigate ]);
-
-    const handleIncompleteWizard = useCallback(async (firstConnection: ConnectResponse) => {
-        if (firstConnection.State === ConnectionState.ServerSignIn) {
-            // Verify the wizard is complete
-            try {
-                const systemInfo = await getPublicSystemInfo(firstConnection.ApiClient, firstConnection);
-                if (!systemInfo?.StartupWizardCompleted) {
-                    // Update the current ApiClient
-                    // TODO: Is there a better place to handle this?
-                    ServerConnections.setLocalApiClient(firstConnection.ApiClient);
-                    // Bounce to the wizard
-                    console.info('[ConnectionRequired] startup wizard is not complete, redirecting there');
-                    navigate(BounceRoutes.StartWizard);
-                    return;
-                }
-            } catch (ex) {
-                console.error('[ConnectionRequired] checking wizard status failed', ex);
-                return;
-            }
-        }
-
-        // Bounce to the correct page in the login flow
-        bounce(firstConnection)
-            .catch(err => {
-                console.error('[ConnectionRequired] failed to bounce', err);
-            });
-    }, [bounce, navigate]);
-
-    const validateUserAccess = useCallback(async () => {
-        const client = ServerConnections.currentApiClient();
-
-        // If this is a user route, ensure a user is logged in
-        if ((level === AccessLevel.Admin || level === AccessLevel.User) && !client?.isLoggedIn()) {
-            try {
-                console.warn('[ConnectionRequired] unauthenticated user attempted to access user route');
-                bounce(await ServerConnections.connect())
-                    .catch(err => {
-                        console.error('[ConnectionRequired] failed to bounce', err);
-                    });
-            } catch (ex) {
-                console.warn('[ConnectionRequired] error bouncing from user route', ex);
-            }
-            return;
-        }
-
-        // If this is an admin route, ensure the user has access
-        if (level === AccessLevel.Admin) {
-            try {
-                const user = client ? await getBootstrapCurrentUser(client) : undefined;
-                if (!user?.Policy?.IsAdministrator) {
-                    console.warn('[ConnectionRequired] normal user attempted to access admin route');
-                    bounce(await ServerConnections.connect())
-                        .catch(err => {
-                            console.error('[ConnectionRequired] failed to bounce', err);
-                        });
-                    return;
-                }
-            } catch (ex) {
-                console.warn('[ConnectionRequired] error bouncing from admin route', ex);
-                return;
-            }
-        }
-
-        setIsLoading(false);
-    }, [bounce, level]);
+    const { pathname, search } = useLocation();
+    const [check, setCheck] = useState<ConnectionCheck>({ kind: 'checking' });
 
     useEffect(() => {
-        // Check connection status on initial page load
-        const apiClient = ServerConnections.currentApiClient();
-        const connection = Promise.resolve(ServerConnections.firstConnection ? null : ServerConnections.connect());
-        connection.then(firstConnection => {
-            console.debug('[ConnectionRequired] connection state', firstConnection?.State);
-            ServerConnections.firstConnection = true;
+        let active = true;
+        runStartupStep('connect', () => checkConnection(level, { pathname, search }), 45_000)
+            .then(outcome => {
+                if (!active) return;
+                if (outcome.kind !== 'connection-error' && outcome.apiClient) {
+                    ServerConnections.setLocalApiClient(outcome.apiClient);
+                }
+                if (outcome.kind === 'redirect') {
+                    navigate(outcome.path);
+                    return;
+                }
+                setCheck({ kind: 'finished', level, outcome });
+            })
+            .catch(error => {
+                if (active) setCheck({ kind: 'failed', level, error });
+            });
 
-            if (ERROR_STATES.includes(firstConnection?.State)) {
-                setErrorState(firstConnection.State);
-            } else if (level === AccessLevel.Wizard) {
-                handleWizard(firstConnection)
-                    .catch(err => {
-                        console.error('[ConnectionRequired] could not validate wizard status', err);
-                    });
-            } else if (
-                firstConnection && firstConnection.State !== ConnectionState.SignedIn && !apiClient?.isLoggedIn()
-            ) {
-                handleIncompleteWizard(firstConnection)
-                    .catch(err => {
-                        console.error('[ConnectionRequired] could not start wizard', err);
-                    });
-            } else {
-                validateUserAccess()
-                    .catch(err => {
-                        console.error('[ConnectionRequired] could not validate user access', err);
-                    });
-            }
-        }).catch(err => {
-            console.error('[ConnectionRequired] failed to connect', err);
-        });
-    }, [handleIncompleteWizard, handleWizard, level, validateUserAccess]);
+        return () => { active = false; };
+    }, [level, pathname, search, navigate]);
 
-    if (errorState) {
-        return <ConnectionErrorPage state={errorState} />;
-    }
-
-    if (isLoading) {
-        return <Loading />;
+    if (check.kind === 'checking' || check.level !== level) return <Loading />;
+    if (check.kind === 'failed') return <StartupFailure step='connect' error={check.error} />;
+    if (check.outcome.kind === 'connection-error') {
+        const { State, Error: error } = check.outcome.response;
+        return <ConnectionErrorPage state={State} error={error} />;
     }
 
     return React.createElement(React.Fragment, null, children ?? <Outlet />);

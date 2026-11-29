@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-08-01, 2026-09-09.
+// SlopTank modification notice: added or changed by SlopTank on 2026-08-01, 2026-09-09, 2026-11-29.
 /**
  * CLI contract tests for the jellyfin-apiclient compatibility patch.
  */
@@ -12,8 +12,8 @@ import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 
 const SCRIPT_PATH = fileURLToPath(new URL('./patch-jellyfin-apiclient.mjs', import.meta.url));
-const LEGACY_SOURCE = 'url += `?api_key=${accessToken}`;';
-const PATCHED_SOURCE = 'url += `?ApiKey=${accessToken}`;';
+const INSTALLED_BUNDLE = new URL('../node_modules/jellyfin-apiclient/dist/jellyfin-apiclient.js', import.meta.url);
+const INSTALLED_SOURCE_MAP = new URL('../node_modules/jellyfin-apiclient/dist/jellyfin-apiclient.js.map', import.meta.url);
 const fixtureDirectories = new Set();
 
 test.afterEach(async () => {
@@ -28,9 +28,14 @@ async function createFixture() {
     fixtureDirectories.add(directory);
     const bundlePath = join(directory, 'jellyfin-apiclient.js');
     const sourceMapPath = join(directory, 'jellyfin-apiclient.js.map');
-    await writeFile(bundlePath, LEGACY_SOURCE);
-    await writeFile(sourceMapPath, JSON.stringify({ sourcesContent: [ LEGACY_SOURCE ] }));
-    return { bundlePath, sourceMapPath };
+    const [bundle, sourceMap] = await Promise.all([
+        readFile(INSTALLED_BUNDLE, 'utf8'),
+        readFile(INSTALLED_SOURCE_MAP, 'utf8')
+    ]);
+    const originalBundle = bundle.replace('?ApiKey=', '?api_key=');
+    await writeFile(bundlePath, originalBundle);
+    await writeFile(sourceMapPath, sourceMap.replace('?ApiKey=', '?api_key='));
+    return { bundlePath, sourceMapPath, originalBundle };
 }
 
 function runPatch(bundlePath, sourceMapPath) {
@@ -44,13 +49,15 @@ test('patches the installed bundle and source map and remains idempotent', async
 
     const firstRun = runPatch(fixture.bundlePath, fixture.sourceMapPath);
     assert.equal(firstRun.status, 0, firstRun.stderr);
-    assert.equal(await readFile(fixture.bundlePath, 'utf8'), PATCHED_SOURCE);
-    assert.match(await readFile(fixture.sourceMapPath, 'utf8'), /\?ApiKey=/);
+    const patchedBundle = await readFile(fixture.bundlePath, 'utf8');
+    const patchedMap = await readFile(fixture.sourceMapPath, 'utf8');
+    assert.match(patchedBundle, /\?ApiKey=/);
+    assert.match(patchedMap, /\?ApiKey=/);
 
     const secondRun = runPatch(fixture.bundlePath, fixture.sourceMapPath);
     assert.equal(secondRun.status, 0, secondRun.stderr);
-    assert.equal(await readFile(fixture.bundlePath, 'utf8'), PATCHED_SOURCE);
-    assert.match(await readFile(fixture.sourceMapPath, 'utf8'), /\?ApiKey=/);
+    assert.equal(await readFile(fixture.bundlePath, 'utf8'), patchedBundle);
+    assert.equal(await readFile(fixture.sourceMapPath, 'utf8'), patchedMap);
 });
 
 test('fails before writing when a dependency artifact is missing', async () => {
@@ -61,12 +68,12 @@ test('fails before writing when a dependency artifact is missing', async () => {
 
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /could not read dependency artifact/i);
-    assert.equal(await readFile(fixture.bundlePath, 'utf8'), LEGACY_SOURCE);
+    assert.equal(await readFile(fixture.bundlePath, 'utf8'), fixture.originalBundle);
 });
 
 test('fails without partial writes when an artifact has an ambiguous patch shape', async () => {
     const fixture = await createFixture();
-    const ambiguousBundle = `${LEGACY_SOURCE}\n${LEGACY_SOURCE}`;
+    const ambiguousBundle = `${fixture.originalBundle}\n${fixture.originalBundle}`;
     await writeFile(fixture.bundlePath, ambiguousBundle);
 
     const result = runPatch(fixture.bundlePath, fixture.sourceMapPath);

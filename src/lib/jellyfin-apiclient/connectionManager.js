@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-07-19, 2026-09-08, 2026-09-09, 2026-10-13, 2026-11-15.
+// SlopTank modification notice: added or changed by SlopTank on 2026-07-19, 2026-09-08, 2026-09-09, 2026-10-13, 2026-11-15, 2026-11-29.
 import { AUTHORIZATION_HEADER } from '@jellyfin/sdk/lib/constants';
 import { getAuthorizationHeader } from '@jellyfin/sdk/lib/utils';
 import { MINIMUM_VERSION } from '@jellyfin/sdk/lib/versions';
@@ -16,7 +16,8 @@ import { ConnectionState } from './connectionState';
 import CookieSessionApiClient from './CookieSessionApiClient';
 import { compareVersions } from './utils/compareVersions';
 
-const DEFAULT_CONNECTION_TIMEOUT = 20000;
+const PUBLIC_SYSTEM_INFO_TIMEOUT = 10_000;
+const AUTHENTICATION_TIMEOUT = 15_000;
 const WEBSOCKET_RETRY_DELAYS_MS = [1000, 2000, 5000, 10000, 30000];
 
 function bindWebSocketReconnect(apiClient, canReconnect, onReconnected) {
@@ -340,6 +341,7 @@ export default class ConnectionManager {
             return ajax({
                 type: 'GET',
                 url: `${serverUrl}/System/Info`,
+                timeout: AUTHENTICATION_TIMEOUT,
                 dataType: 'json',
                 headers: {
                     [AUTHORIZATION_HEADER]: getAuthorizationHeader(
@@ -361,12 +363,13 @@ export default class ConnectionManager {
                         getSystemInfoQueryKey(serverUrl, server.UserId),
                         systemInfo
                     );
-                    return Promise.resolve();
                 },
-                () => {
+                (error) => {
+                    if (error?.status !== 401 && error?.status !== 403) {
+                        throw error;
+                    }
                     server.UserId = null;
                     server.AccessToken = null;
-                    return Promise.resolve();
                 }
             );
         }
@@ -381,6 +384,7 @@ export default class ConnectionManager {
             return ajax({
                 type: 'GET',
                 url: `${serverUrl}/Users/Me`,
+                timeout: AUTHENTICATION_TIMEOUT,
                 dataType: 'json'
             }).then(user => {
                 if (!user?.Id) {
@@ -390,7 +394,9 @@ export default class ConnectionManager {
                 server.UserId = user.Id;
                 server.ExternalCookieSession = true;
             }).catch(error => {
-                console.debug('[ConnectionManager] external cookie session validation failed', error);
+                if (error?.status !== 401 && error?.status !== 403) {
+                    throw error;
+                }
                 server.ExternalCookieSession = false;
                 server.UserId = null;
             });
@@ -582,13 +588,11 @@ export default class ConnectionManager {
         };
 
         function getTryConnectPromise(url, connectionMode, state, resolve, reject) {
-            console.log('getTryConnectPromise ' + url);
-
             const handleSuccess = (result) => {
                 if (!state.resolved) {
                     state.resolved = true;
 
-                    console.log('Reconnect succeeded to ' + url);
+                    console.debug('[ConnectionManager] Reconnected');
                     resolve({
                         url: url,
                         connectionMode: connectionMode,
@@ -599,18 +603,18 @@ export default class ConnectionManager {
 
             getPublicSystemInfoForConnection(url, () => ajax({
                 url: `${url}/System/Info/Public`,
-                timeout: DEFAULT_CONNECTION_TIMEOUT,
+                timeout: PUBLIC_SYSTEM_INFO_TIMEOUT,
                 type: 'GET',
                 dataType: 'json'
             })).then(
                 handleSuccess,
-                () => {
-                    console.log('Reconnect failed to ' + url);
+                (error) => {
+                    console.debug('[ConnectionManager] Reconnect failed', error?.status || error?.code || error?.name);
 
                     if (!state.resolved) {
                         state.rejects++;
                         if (state.rejects >= state.numAddresses) {
-                            reject();
+                            reject(error);
                         }
                     }
                 }
@@ -657,7 +661,11 @@ export default class ConnectionManager {
                 addressesStrings.push(addresses[addresses.length - 1].url);
             }
 
-            console.info('[ConnectionManager] tryReconnect addresses', addressesStrings);
+            if (!addresses.length) {
+                return Promise.reject(new TypeError('No saved server address'));
+            }
+
+            console.info('[ConnectionManager] tryReconnect candidate count', addresses.length);
 
             return new Promise((resolve, reject) => {
                 const state = {};
@@ -674,66 +682,46 @@ export default class ConnectionManager {
             });
         };
 
-        self.connectToServer = (server, options) => {
+        self.connectToServer = async (server, options = {}) => {
             console.debug('[ConnectionManager] begin connectToServer');
+            let connection;
+            try {
+                connection = await tryReconnect(server);
+            } catch (error) {
+                return {
+                    State: ConnectionState.Unavailable,
+                    Error: error
+                };
+            }
 
-            return new Promise((resolve) => {
-                options = options || {};
+            const { url, connectionMode, data } = connection;
+            if (compareVersions(self.minServerVersion(), data.Version) === 1) {
+                console.warn('[ConnectionManager] minServerVersion requirement not met. Server version:', data.Version);
+                return { State: ConnectionState.ServerUpdateNeeded, Servers: [server] };
+            }
+            if (server.Id && data.Id !== server.Id) {
+                console.warn('[ConnectionManager] found a different server Id than expected');
+                return { State: ConnectionState.ServerMismatch };
+            }
 
-                tryReconnect(server).then(
-                    (result) => {
-                        const serverUrl = result.url;
-                        const connectionMode = result.connectionMode;
-                        result = result.data;
-
-                        if (compareVersions(self.minServerVersion(), result.Version) === 1) {
-                            console.warn('[ConnectionManager] minServerVersion requirement not met. Server version:', result.Version);
-                            resolve({
-                                State: ConnectionState.ServerUpdateNeeded,
-                                Servers: [server]
-                            });
-                        } else if (server.Id && result.Id !== server.Id) {
-                            console.warn(
-                                '[ConnectionManager] http request succeeded, but found a different server Id than what was expected'
-                            );
-                            resolve({
-                                State: ConnectionState.ServerMismatch
-                            });
-                        } else {
-                            onSuccessfulConnection(server, result, connectionMode, serverUrl, true, resolve, options);
-                        }
-                    },
-                    () => {
-                        resolve({
-                            State: ConnectionState.Unavailable
-                        });
-                    }
-                );
-            });
+            return onSuccessfulConnection(server, data, connectionMode, url, options || {});
         };
 
-        function onSuccessfulConnection(server, systemInfo, connectionMode, serverUrl, verifyLocalAuthentication, resolve, options = {}) {
-            const credentials = credentialProvider.credentials();
-
+        async function onSuccessfulConnection(server, systemInfo, connectionMode, serverUrl, options) {
             if (options.enableAutoLogin === false) {
                 server.UserId = null;
                 server.AccessToken = null;
                 server.ExternalCookieSession = false;
-            } else if (server.AccessToken && verifyLocalAuthentication) {
-                void validateAuthentication(server, serverUrl).then(async function () {
-                    if (!server.AccessToken) {
-                        await validateExternalCookieAuthentication(server, serverUrl);
-                    }
-                    onSuccessfulConnection(server, systemInfo, connectionMode, serverUrl, false, resolve, options);
-                });
-                return;
-            } else if (verifyLocalAuthentication) {
-                void validateExternalCookieAuthentication(server, serverUrl).then(() => {
-                    onSuccessfulConnection(server, systemInfo, connectionMode, serverUrl, false, resolve, options);
-                });
-                return;
+            } else {
+                if (server.AccessToken) {
+                    await validateAuthentication(server, serverUrl);
+                }
+                if (!server.AccessToken) {
+                    await validateExternalCookieAuthentication(server, serverUrl);
+                }
             }
 
+            const credentials = credentialProvider.credentials();
             updateServerInfo(server, systemInfo);
 
             server.LastConnectionMode = connectionMode;
@@ -767,21 +755,19 @@ export default class ConnectionManager {
                 result.ApiClient.enableExternalCookieSession(server.UserId);
             }
 
-            const resolveActions = function () {
-                resolve(result);
-
-                events.trigger(self, 'connected', [result]);
-            };
-
             if (result.State === ConnectionState.SignedIn) {
                 afterConnected(result.ApiClient, options);
 
-                getBootstrapCurrentUser(result.ApiClient).then((user) => {
-                    onLocalUserSignIn(server, serverUrl, user).then(resolveActions, resolveActions);
-                }, resolveActions);
-            } else {
-                resolveActions();
+                try {
+                    const user = await getBootstrapCurrentUser(result.ApiClient);
+                    await onLocalUserSignIn(server, serverUrl, user);
+                } catch (error) {
+                    console.warn('[ConnectionManager] Could not finish local sign-in setup', error?.status || error?.code || error?.name);
+                }
             }
+
+            events.trigger(self, 'connected', [result]);
+            return result;
         }
 
         self.updateSavedServerId = async (server) => {
@@ -805,7 +791,7 @@ export default class ConnectionManager {
             };
 
             return self.connectToServer(server, options).then((result) => {
-                // connectToServer never rejects, but resolves with State=ConnectionState.Unavailable
+                // Discovery failure is returned as Unavailable so another address can be tried.
                 if (result.State === ConnectionState.Unavailable) {
                     return Promise.reject();
                 }

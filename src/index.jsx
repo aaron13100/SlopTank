@@ -1,9 +1,11 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-08-03, 2026-09-08, 2026-09-09, 2026-09-24, 2026-09-27, 2026-11-15.
+// SlopTank modification notice: added or changed by SlopTank on 2026-08-03, 2026-09-08, 2026-09-09, 2026-09-24, 2026-09-27, 2026-11-15, 2026-11-29.
 // Import legacy browser polyfills
 import 'lib/legacy';
 
 import { loadDynamicModule } from 'utils/dynamicImport';
 import { installDynamicImportFailureReporter } from 'utils/dynamicImportFailureReporter';
+import { hasStartupFailure, showStartupFailure } from 'utils/startupFailure';
+import { runStartupStep } from 'utils/startupStep';
 
 import React from 'react';
 import { createRoot } from 'react-dom/client';
@@ -53,6 +55,8 @@ import './styles/librarybrowser.scss';
 
 installDynamicImportFailureReporter();
 
+let reactRoot;
+
 async function init() {
     // Log current version to console to help out with issue triage and debugging
     console.info(
@@ -74,10 +78,11 @@ build: ${__JF_BUILD_VERSION__}`);
     });
 
     // Initialize app host
-    await appHost.init();
+    await runStartupStep('appHost.init', () => appHost.init(), 15_000);
 
     // Initialize the api client
-    const serverUrl = await serverAddress();
+    // Discovery reads config and then requests public system info (10 seconds each).
+    const serverUrl = await runStartupStep('serverAddress', serverAddress, 21_000);
     if (serverUrl) {
         ServerConnections.initApiClient(serverUrl);
     }
@@ -86,7 +91,7 @@ build: ${__JF_BUILD_VERSION__}`);
     initializeAutoCast();
 
     // Load the translation dictionary
-    await loadCoreDictionary();
+    await runStartupStep('loadCoreDictionary', loadCoreDictionary, 20_000);
     // Update localization on user changes
     Events.on(ServerConnections, 'localusersignedin', globalize.updateCurrentCulture);
     Events.on(ServerConnections, 'localusersignedout', globalize.updateCurrentCulture);
@@ -102,7 +107,7 @@ build: ${__JF_BUILD_VERSION__}`);
     }
 
     // Load frontend plugins
-    await loadPlugins();
+    await runStartupStep('loadPlugins', loadPlugins, 30_000);
 
     // Establish the websocket connection
     Events.on(appHost, 'resume', () => {
@@ -120,7 +125,7 @@ build: ${__JF_BUILD_VERSION__}`);
     });
 
     // Render the app
-    await renderApp();
+    await runStartupStep('renderApp', renderApp, 15_000);
 
     // Load platform specific features
     loadPlatformFeatures();
@@ -216,16 +221,21 @@ function registerServiceWorker() {
 }
 
 async function renderApp() {
+    if (hasStartupFailure()) return;
+
     const container = document.getElementById('reactRoot');
     // Remove the splash logo
     container.innerHTML = '';
 
     loading.show();
 
-    const root = createRoot(container);
-    root.render(
-        <RootApp />
-    );
+    reactRoot = createRoot(container);
+    return new Promise(resolve => {
+        reactRoot.render(<RootApp onMounted={resolve} />);
+    });
 }
 
-init();
+init().catch(error => {
+    reactRoot?.unmount();
+    showStartupFailure(error, document.getElementById('reactRoot'), 3000);
+});

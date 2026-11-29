@@ -1,4 +1,5 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-09-08, 2026-09-09.
+// SlopTank modification notice: added or changed by SlopTank on 2026-09-08, 2026-09-09, 2026-11-29.
+import { fetchWithTimeout } from 'utils/fetch';
 import { getLibraryApi } from '@jellyfin/sdk/lib/utils/api/library-api';
 import { Archive } from 'libarchive.js';
 
@@ -383,7 +384,8 @@ class ArchiveSource {
     }
 
     async load() {
-        const res = await fetch(this.url);
+        // The comic archive body can be large. Bound the response headers only.
+        const res = await fetchWithTimeout(this.url);
         if (!res.ok) {
             return;
         }

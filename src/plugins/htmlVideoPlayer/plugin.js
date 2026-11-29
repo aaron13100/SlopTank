@@ -1,4 +1,5 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-03-12, 2026-07-18, 2026-07-19, 2026-07-22, 2026-07-23, 2026-07-24, 2026-07-25, 2026-07-26, 2026-07-31, 2026-08-09, 2026-08-29, 2026-09-08, 2026-09-09, 2026-09-27, 2026-09-30, 2026-10-01, 2026-10-07, 2026-10-08, 2026-10-13, 2026-10-16, 2026-11-01, 2026-11-05, 2026-11-15.
+// SlopTank modification notice: added or changed by SlopTank on 2026-03-12, 2026-07-18, 2026-07-19, 2026-07-22, 2026-07-23, 2026-07-24, 2026-07-25, 2026-07-26, 2026-07-31, 2026-08-09, 2026-08-29, 2026-09-08, 2026-09-09, 2026-09-27, 2026-09-30, 2026-10-01, 2026-10-07, 2026-10-08, 2026-10-13, 2026-10-16, 2026-11-01, 2026-11-05, 2026-11-15, 2026-11-29.
+import { fetchWithTimeout } from 'utils/fetch';
 import DOMPurify from 'dompurify';
 import debounce from 'lodash-es/debounce';
 import ResizeObserver from 'resize-observer-polyfill';
@@ -1794,13 +1795,11 @@ export class HtmlVideoPlayer {
 
         this.incrementFetchQueue();
         try {
-            const response = await fetch(getTextTrackUrl(track, item, '.js'));
-
-            if (!response.ok) {
-                throw new Error(response);
-            }
-
-            return response.json();
+            const subtitles = await fetchWithTimeout(getTextTrackUrl(track, item, '.js'), {}, undefined, response => {
+                if (!response.ok) return Promise.reject(response);
+                return response.json();
+            });
+            return subtitles;
         } finally {
             this.decrementFetchQueue();
         }
@@ -1868,10 +1867,8 @@ export class HtmlVideoPlayer {
         const fallbackFontList = apiClient.getUrl('/FallbackFont/Fonts', {
             ApiKey: apiClient.accessToken()
         });
-        const authoredContentPromise = fetch(getTextTrackUrl(track, item)).then(response => {
-            if (!response.ok) {
-                throw new Error(response.statusText);
-            }
+        const authoredContentPromise = fetchWithTimeout(getTextTrackUrl(track, item), {}, undefined, response => {
+            if (!response.ok) return Promise.reject(response);
             return response.text();
         });
         const htmlVideoPlayer = this;
