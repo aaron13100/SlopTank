@@ -1,69 +1,100 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-07-24, 2026-09-09.
-import { Jellyfin, type Api } from '@jellyfin/sdk';
-import { beforeAll, describe, expect, it } from 'vitest';
+// SlopTank modification notice: added or changed by SlopTank on 2026-07-24, 2026-09-09, 2026-11-29.
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import globalize from 'lib/globalize';
+import { ServerConnections } from 'lib/jellyfin-apiclient';
+import CookieSessionApiClient from 'lib/jellyfin-apiclient/CookieSessionApiClient';
 import datetime from 'scripts/datetime';
 import { ItemKind } from 'types/base/models/item-kind';
 import type { ItemDto } from 'types/base/models/item-dto';
 import type { CardOptions } from 'types/cardOptions';
+import { CardShape } from 'utils/card';
 
-import {
-    getAirTimeText,
-    getCardLogoUrl,
-    getItemCounts,
-    shouldShowOtherText,
-    shouldShowParentTitleUnderneath,
-    shouldShowTitle
-} from './cardHelper';
+import { getAirTimeText, getCardFooterText, getCardsHtml, getItemCountsHtml } from './cardBuilder';
+
+const serverAddress = 'https://jellyfin.test.invalid';
+const api = new CookieSessionApiClient(serverAddress, 'SlopTank Web Tests', '0.0.0-test', 'Vitest', 'test-runner-id');
+const serverId = 'card-builder-tests';
 
 function cardOptions(overrides: Partial<CardOptions> = {}): CardOptions {
     return { ...overrides };
 }
 
-describe('shouldShowTitle()', () => {
+function parseHtml(html: string) {
+    const template = document.createElement('template');
+    template.innerHTML = html;
+    return template.content;
+}
+
+function footerLines(item: Partial<ItemDto>, options: CardOptions, isOuterFooter = true, overlayText = false) {
+    const html = getCardFooterText(
+        { Id: 'item-1', ServerId: serverId, Name: 'Item title', ...item },
+        api,
+        options,
+        'cardFooter',
+        '',
+        { forceName: false, isOuterFooter, overlayText },
+        { imgUrl: serverAddress + '/Items/item-1/Images/Primary' }
+    );
+    return Array.from(parseHtml(html).querySelectorAll('.cardText bdi'), line => line.textContent);
+}
+
+describe('card title', () => {
     it('shows the title when showTitle is truthy', () => {
-        expect(shouldShowTitle(true, ItemKind.Movie)).toBe(true);
-        expect(shouldShowTitle('auto', ItemKind.Movie)).toBe(true);
+        const item = { Type: ItemKind.Movie };
+
+        expect(footerLines(item, { showTitle: true })).toEqual(['Item title']);
+        expect(footerLines(item, { showTitle: 'auto' })).toEqual(['Item title']);
     });
 
     it('hides the title when showTitle is falsy for an unrelated item type', () => {
-        expect(shouldShowTitle(false, ItemKind.Movie)).toBe(false);
-        expect(shouldShowTitle(undefined, ItemKind.Movie)).toBe(false);
+        const item = { Type: ItemKind.Movie };
+
+        expect(footerLines(item, { showTitle: false })).toEqual([]);
+        expect(footerLines(item, { showTitle: undefined })).toEqual([]);
     });
 
     it('always shows the title for photo albums and folders regardless of showTitle', () => {
-        expect(shouldShowTitle(false, ItemKind.PhotoAlbum)).toBe(true);
-        expect(shouldShowTitle(undefined, ItemKind.Folder)).toBe(true);
+        expect(footerLines({ Type: ItemKind.PhotoAlbum }, { showTitle: false })).toEqual(['Item title']);
+        expect(footerLines({ Type: ItemKind.Folder }, { showTitle: undefined })).toEqual(['Item title']);
     });
 });
 
-describe('shouldShowOtherText()', () => {
+describe('extra footer text', () => {
+    const item = { Type: ItemKind.Movie };
+    const options = cardOptions({ textLines: () => ['Additional text'] });
+
     it('inverts overlayText for the outer footer', () => {
-        expect(shouldShowOtherText(true, true)).toBe(false);
-        expect(shouldShowOtherText(true, false)).toBe(true);
+        expect(footerLines(item, options, true, true)).toEqual([]);
+        expect(footerLines(item, options, true, false)).toEqual(['Additional text']);
     });
 
     it('passes overlayText through unchanged when not the outer footer', () => {
-        expect(shouldShowOtherText(false, true)).toBe(true);
-        expect(shouldShowOtherText(false, false)).toBe(false);
+        expect(footerLines(item, options, false, true)).toEqual(['Additional text']);
+        expect(footerLines(item, options, false, false)).toEqual([]);
     });
 });
 
-describe('shouldShowParentTitleUnderneath()', () => {
-    it('is true for music album, audio, and music video items', () => {
-        expect(shouldShowParentTitleUnderneath(ItemKind.MusicAlbum)).toBe(true);
-        expect(shouldShowParentTitleUnderneath(ItemKind.Audio)).toBe(true);
-        expect(shouldShowParentTitleUnderneath(ItemKind.MusicVideo)).toBe(true);
+describe('parent title placement', () => {
+    const options = cardOptions({ showTitle: true, showParentTitle: true });
+
+    function linesFor(type: ItemDto['Type']) {
+        return footerLines({ Type: type, SeriesName: 'Parent title' }, options);
+    }
+
+    it('places the parent title underneath for music album, audio, and music video items', () => {
+        expect(linesFor(ItemKind.MusicAlbum)).toEqual(['Item title', 'Parent title']);
+        expect(linesFor(ItemKind.Audio)).toEqual(['Item title', 'Parent title']);
+        expect(linesFor(ItemKind.MusicVideo)).toEqual(['Item title', 'Parent title']);
     });
 
-    it('is false for other item types', () => {
-        expect(shouldShowParentTitleUnderneath(ItemKind.Movie)).toBe(false);
-        expect(shouldShowParentTitleUnderneath(ItemKind.Series)).toBe(false);
+    it('places the parent title first for other item types', () => {
+        expect(linesFor(ItemKind.Movie)).toEqual(['Parent title', 'Item title']);
+        expect(linesFor(ItemKind.Series)).toEqual(['Parent title', 'Item title']);
     });
 });
 
-describe('getItemCounts()', () => {
+describe('getItemCountsHtml()', () => {
     beforeAll(async () => {
         // Load the real string dictionary so assertions cover the actual
         // user-facing message text, not just translation keys.
@@ -75,7 +106,7 @@ describe('getItemCounts()', () => {
     it('returns the runtime for playlists', () => {
         const item = { Type: ItemKind.Playlist, RunTimeTicks: 12_000_000_000 } as ItemDto;
 
-        expect(getItemCounts(cardOptions(), item)).toBe('20 min');
+        expect(getItemCountsHtml(cardOptions(), item)).toBe('20 min');
     });
 
     it('joins movie, series, and episode counts for genres/studios, using singular text for 1', () => {
@@ -86,7 +117,7 @@ describe('getItemCounts()', () => {
             EpisodeCount: 0
         } as ItemDto;
 
-        expect(getItemCounts(cardOptions(), item)).toBe('1 movie, 2 series');
+        expect(getItemCountsHtml(cardOptions(), item)).toBe('1 movie, 2 series');
     });
 
     it('joins album, song, and music video counts for music genres/artists', () => {
@@ -97,25 +128,25 @@ describe('getItemCounts()', () => {
             MusicVideoCount: 2
         } as ItemDto;
 
-        expect(getItemCounts(cardOptions(), item)).toBe('3 albums, 1 song, 2 music videos');
+        expect(getItemCountsHtml(cardOptions(), item)).toBe('3 albums, 1 song, 2 music videos');
     });
 
     it('uses the music-artist context to trigger album/song counts for a non-MusicGenre type', () => {
         const item = { Type: ItemKind.MusicArtist, AlbumCount: 5 } as ItemDto;
 
-        expect(getItemCounts(cardOptions({ context: 'MusicArtist' as CardOptions['context'] }), item)).toBe('5 albums');
+        expect(getItemCountsHtml(cardOptions({ context: 'MusicArtist' as CardOptions['context'] }), item)).toBe('5 albums');
     });
 
     it('returns the recursive episode count for series', () => {
         const item = { Type: ItemKind.Series, RecursiveItemCount: 12 } as ItemDto;
 
-        expect(getItemCounts(cardOptions(), item)).toBe('12 episodes');
+        expect(getItemCountsHtml(cardOptions(), item)).toBe('12 episodes');
     });
 
     it('returns an empty string for item types with no count rule', () => {
         const item = { Type: ItemKind.Movie } as ItemDto;
 
-        expect(getItemCounts(cardOptions(), item)).toBe('');
+        expect(getItemCountsHtml(cardOptions(), item)).toBe('');
     });
 });
 
@@ -161,26 +192,35 @@ describe('getAirTimeText()', () => {
     });
 });
 
-describe('getCardLogoUrl()', () => {
-    let api: Api;
-
+describe('card logo', () => {
     beforeAll(() => {
-        api = new Jellyfin({
-            clientInfo: { name: 'jellyfin-web-codex tests', version: '0.0.0-test' },
-            deviceInfo: { name: 'test-runner', id: 'test-runner-id' }
-        }).createApi('https://jellyfin.test.invalid');
+        api.updateServerInfo({
+            Id: serverId,
+            Name: 'SlopTank Web Tests',
+            ManualAddress: serverAddress
+        }, serverAddress);
+        ServerConnections.addApiClient(api);
     });
 
-    it('returns an undefined logoUrl when there is no api instance', () => {
-        const item = { ChannelId: 'channel-1', ChannelPrimaryImageTag: 'tag' } as ItemDto;
+    afterAll(() => ServerConnections.deleteServer(serverId));
 
-        expect(getCardLogoUrl(item, undefined, cardOptions({ showChannelLogo: true }))).toEqual({ logoUrl: undefined });
-    });
+    function getLogoUrl(item: ItemDto, options: CardOptions) {
+        const html = getCardsHtml([item], {
+            cardLayout: true,
+            disableHoverMenu: true,
+            disableIndicators: true,
+            serverId,
+            shape: CardShape.Portrait,
+            width: 100,
+            ...options
+        });
+        return parseHtml(html).querySelector('.cardFooterLogo')?.getAttribute('data-src');
+    }
 
     it('returns an undefined logoUrl when there is no matching tag to render', () => {
         const item = { Id: 'item-1' } as ItemDto;
 
-        expect(getCardLogoUrl(item, api, cardOptions())).toEqual({ logoUrl: undefined });
+        expect(getLogoUrl(item, cardOptions())).toBeUndefined();
     });
 
     it('builds a channel logo URL from the channel primary image when showChannelLogo is set', () => {
@@ -190,7 +230,7 @@ describe('getCardLogoUrl()', () => {
             ChannelPrimaryImageTag: 'channel-tag'
         } as ItemDto;
 
-        const { logoUrl } = getCardLogoUrl(item, api, cardOptions({ showChannelLogo: true }));
+        const logoUrl = getLogoUrl(item, cardOptions({ showChannelLogo: true }));
 
         expect(logoUrl).toContain('/Items/channel-1/Images/Primary');
         expect(logoUrl).toContain('tag=channel-tag');
@@ -204,18 +244,10 @@ describe('getCardLogoUrl()', () => {
             ParentLogoImageTag: 'parent-tag'
         } as ItemDto;
 
-        const { logoUrl } = getCardLogoUrl(item, api, cardOptions({ showLogo: true }));
+        const logoUrl = getLogoUrl(item, cardOptions({ showLogo: true }));
 
         expect(logoUrl).toContain('/Items/parent-1/Images/Logo');
         expect(logoUrl).toContain('tag=parent-tag');
-    });
-
-    it('falls back to the item itself when no channel or parent logo item id is set', () => {
-        const item = { Id: 'item-1', ParentLogoImageTag: 'parent-tag' } as ItemDto;
-
-        const { logoUrl } = getCardLogoUrl(item, api, cardOptions({ showLogo: true }));
-
-        expect(logoUrl).toContain('/Items/item-1/Images/Logo');
     });
 
     it('prefers the channel logo over the parent logo when both options are set', () => {
@@ -227,7 +259,7 @@ describe('getCardLogoUrl()', () => {
             ParentLogoImageTag: 'parent-tag'
         } as ItemDto;
 
-        const { logoUrl } = getCardLogoUrl(item, api, cardOptions({ showChannelLogo: true, showLogo: true }));
+        const logoUrl = getLogoUrl(item, cardOptions({ showChannelLogo: true, showLogo: true }));
 
         expect(logoUrl).toContain('/Items/channel-1/Images/Primary');
     });

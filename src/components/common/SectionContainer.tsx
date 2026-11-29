@@ -1,17 +1,12 @@
-import React, { type FC, type PropsWithChildren } from 'react';
+// SlopTank modification notice: added or changed by SlopTank on 2026-11-29.
+import React, { type FC, useMemo } from 'react';
 import Box from '@mui/material/Box';
 import Link from '@mui/material/Link';
 import Typography from '@mui/material/Typography';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import classNames from 'classnames';
-import ItemsContainer, {
-    type ItemsContainerProps
-} from 'elements/emby-itemscontainer/ItemsContainer';
-import Scroller, { type ScrollerProps } from 'elements/emby-scroller/Scroller';
-import Cards from 'components/cardbuilder/Card/Cards';
-import Lists from 'components/listview/List/Lists';
+import ItemsHost, { type ItemsHostProps, type ItemsHostRender } from 'elements/emby-itemscontainer/ItemsHost';
 import type { CardOptions } from 'types/cardOptions';
-import type { ListOptions } from 'types/listOptions';
 import type { ItemDto } from 'types/base/models/item-dto';
 
 interface SectionHeaderProps {
@@ -65,53 +60,25 @@ interface SectionContainerProps {
     className?: string;
     items?: ItemDto[];
     sectionHeaderProps?: Omit<SectionHeaderProps, 'itemsLength'>;
-    scrollerProps?: ScrollerProps;
-    itemsContainerProps?: ItemsContainerProps;
-    isListMode?: boolean;
+    itemsContainerProps?: Omit<ItemsHostProps, 'items' | 'render' | 'scroller'>;
     isScrollerMode?: boolean;
     noPadding?: boolean;
     cardOptions?: CardOptions;
-    listOptions?: ListOptions;
 }
 
-const SectionContainer: FC<PropsWithChildren<SectionContainerProps>> = ({
+const SectionContainer: FC<SectionContainerProps> = ({
     className,
     sectionHeaderProps,
-    scrollerProps,
     itemsContainerProps,
-    isListMode = false,
     isScrollerMode = true,
     noPadding = false,
     items = [],
-    cardOptions = {},
-    listOptions = {},
-    children
+    cardOptions
 }) => {
     const sectionClass = classNames('verticalSection', className);
-
-    const renderItems = () => {
-        if (React.isValidElement(children)) {
-            return children;
-        }
-
-        if (isListMode && !isScrollerMode) {
-            return <Lists items={items} listOptions={listOptions} />;
-        } else {
-            return <Cards items={items} cardOptions={cardOptions} />;
-        }
-    };
-
-    const content = (
-        <ItemsContainer
-            className={classNames(
-                { scrollSlider: isScrollerMode },
-                itemsContainerProps?.className
-            )}
-            {...itemsContainerProps}
-        >
-            {renderItems()}
-        </ItemsContainer>
-    );
+    const render = useMemo<ItemsHostRender>(() => (
+        { kind: 'cards', cardOptions: cardOptions ?? {} }
+    ), [cardOptions]);
 
     return (
         <Box className={sectionClass}>
@@ -125,19 +92,16 @@ const SectionContainer: FC<PropsWithChildren<SectionContainerProps>> = ({
                     {...sectionHeaderProps}
                 />
             )}
-            {isScrollerMode && !isListMode ? (
-                <Scroller
-                    className={classNames(
-                        { 'no-padding': noPadding },
-                        scrollerProps?.className
-                    )}
-                    {...scrollerProps}
-                >
-                    {content}
-                </Scroller>
-            ) : (
-                content
-            )}
+            <ItemsHost
+                {...itemsContainerProps}
+                items={items}
+                render={render}
+                scroller={isScrollerMode && {
+                    className: classNames({ 'no-padding': noPadding }),
+                    isCenterFocusEnabled: false,
+                    isMouseWheelEnabled: false
+                }}
+            />
         </Box>
     );
 };

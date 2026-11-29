@@ -1,3 +1,4 @@
+// SlopTank modification notice: added or changed by SlopTank on 2026-11-29.
 import React, { type FC } from 'react';
 
 import NoItemsMessage from 'components/common/NoItemsMessage';
@@ -61,6 +62,7 @@ const ProgramsSectionView: FC<ProgramsSectionViewProps> = ({
                         url: getRouteUrl(section)
                     }}
                     itemsContainerProps={{
+                        eventsToMonitor: ['timers'],
                         queryKey: ['ProgramSectionWithItems'],
                         reloadItems: refetch
                     }}
@@ -80,6 +82,7 @@ const ProgramsSectionView: FC<ProgramsSectionViewProps> = ({
                         title: group.name
                     }}
                     itemsContainerProps={{
+                        eventsToMonitor: ['timers'],
                         queryKey: ['Timers'],
                         reloadItems: refetch
                     }}

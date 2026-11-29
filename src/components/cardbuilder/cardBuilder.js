@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-09-08, 2026-09-09.
+// SlopTank modification notice: added or changed by SlopTank on 2026-09-08, 2026-09-09, 2026-11-29.
 
 /**
  * Module for building cards from item data.
@@ -265,7 +265,7 @@ function buildCardsHtmlInternal(items, options) {
  * @param {Object} item - Item for which to generate a card.
  * @param {Object} apiClient - API client object.
  * @param {Object} options - Options of the card.
- * @param {string} shape - Shape of the desired image.
+ * @param {string} [shape] - Shape of the desired image.
  * @returns {CardImageUrl} Object representing the URL of the card's image.
  */
 export function getCardImageUrl(item, apiClient, options, shape) {
@@ -469,7 +469,7 @@ function getCardTextLines(lines, cssClass, forceLines, isOuterFooter, cardLayout
  * @param {boolean} showAirEndTime - ISO8601 date for the end of the show.
  * @returns {string} The air time text for the item based on the given dates.
  */
-function getAirTimeText(item, showAirDateTime, showAirEndTime) {
+export function getAirTimeText(item, showAirDateTime, showAirEndTime) {
     let airTimeText = '';
 
     if (item.StartDate) {
@@ -505,7 +505,7 @@ function getAirTimeText(item, showAirDateTime, showAirEndTime) {
  * @param {Object} urls - Various urls for the footer
  * @returns {string} HTML markup of the card's footer text element.
  */
-function getCardFooterText(item, apiClient, options, footerClass, progressHtml, flags, urls) {
+export function getCardFooterText(item, apiClient, options, footerClass, progressHtml, flags, urls) {
     item = item.ProgramInfo || item;
     let html = '';
 
@@ -793,7 +793,7 @@ function getTextActionButton(item, text, serverId) {
  * @param {Object} item - Item used to generate the item count.
  * @returns {string} HTML markup for the item count indicator.
  */
-function getItemCountsHtml(options, item) {
+export function getItemCountsHtml(options, item) {
     const counts = [];
     let childText;
 
@@ -899,8 +899,6 @@ function buildCard(index, item, apiClient, options) {
     if (shape === 'mixed') {
         shape = resolveMixedShapeByAspectRatio(item.PrimaryImageAspectRatio);
     }
-
-    // TODO move card creation code to Card component
 
     const imgInfo = getCardImageUrl(item, apiClient, options, shape);
     const imgUrl = imgInfo.imgUrl;

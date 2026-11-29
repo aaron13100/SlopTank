@@ -1,3 +1,4 @@
+// SlopTank modification notice: added or changed by SlopTank on 2026-11-29.
 import type { BaseItemKind } from '@jellyfin/sdk/lib/generated-client/models/base-item-kind';
 import { CollectionType } from '@jellyfin/sdk/lib/generated-client/models/collection-type';
 import { ImageType } from '@jellyfin/sdk/lib/generated-client/models/image-type';
@@ -7,7 +8,7 @@ import ButtonGroup from '@mui/material/ButtonGroup';
 import type { Theme } from '@mui/material/styles';
 import useMediaQuery from '@mui/material/useMediaQuery';
 import classNames from 'classnames';
-import React, { type FC, useCallback } from 'react';
+import React, { type FC, useCallback, useMemo } from 'react';
 
 import { ItemAction } from 'constants/itemAction';
 import { useApi } from 'hooks/useApi';
@@ -17,10 +18,8 @@ import { getDefaultLibraryViewSettings, getSettingsKey } from 'utils/items';
 import { CardShape } from 'utils/card';
 import Loading from 'components/loading/LoadingComponent';
 import { playbackManager } from 'components/playback/playbackmanager';
-import ItemsContainer from 'elements/emby-itemscontainer/ItemsContainer';
+import ItemsHost, { type ItemsHostRender } from 'elements/emby-itemscontainer/ItemsHost';
 import NoItemsMessage from 'components/common/NoItemsMessage';
-import Lists from 'components/listview/List/Lists';
-import Cards from 'components/cardbuilder/Card/Cards';
 import { LibraryTab } from 'types/libraryTab';
 import { type LibraryViewSettings, type ParentId, ViewMode } from 'types/library';
 import type { CardOptions } from 'types/cardOptions';
@@ -38,6 +37,10 @@ import ShuffleButton from './ShuffleButton';
 import SortButton from './SortButton';
 import LibraryViewMenu from './LibraryViewMenu';
 import ViewSettingsButton from './ViewSettingsButton';
+
+const itemsViewQueryKey = ['ItemsViewByType'];
+const userDataEvents = ['markplayed', 'markfavorite'];
+const seriesTimerEvents = ['seriestimers'];
 
 interface ItemsViewProps {
     viewType: LibraryTab;
@@ -82,6 +85,7 @@ const ItemsView: FC<ItemsViewProps> = ({
     const isSmallScreen = useMediaQuery((t: Theme) => t.breakpoints.up('sm'));
 
     const { __legacyApiClient__ } = useApi();
+    const serverId = __legacyApiClient__?.serverId();
     const {
         isPending,
         data: itemsResult,
@@ -97,7 +101,6 @@ const ItemsView: FC<ItemsViewProps> = ({
 
     const getListOptions = useCallback(() => {
         const listOptions: ListOptions = {
-            items: itemsResult?.Items ?? [],
             context: collectionType
         };
 
@@ -115,7 +118,7 @@ const ItemsView: FC<ItemsViewProps> = ({
         }
 
         return listOptions;
-    }, [itemsResult?.Items, collectionType, viewType, libraryViewSettings.SortBy]);
+    }, [collectionType, viewType, libraryViewSettings.SortBy]);
 
     const getCardOptions = useCallback(() => {
         let shape;
@@ -151,8 +154,7 @@ const ItemsView: FC<ItemsViewProps> = ({
             preferLogo: preferLogo,
             overlayText: !libraryViewSettings.ShowTitle,
             imageType: libraryViewSettings.ImageType,
-            queryKey: ['ItemsViewByType'],
-            serverId: __legacyApiClient__?.serverId()
+            serverId
         };
 
         if (
@@ -190,35 +192,16 @@ const ItemsView: FC<ItemsViewProps> = ({
         libraryViewSettings.ShowYear,
         libraryViewSettings.CardLayout,
         collectionType,
+        serverId,
         viewType
     ]);
 
-    const getItems = useCallback(() => {
-        if (!itemsResult?.Items?.length) {
-            return <NoItemsMessage message={noItemsMessage} />;
-        }
-
-        if (libraryViewSettings.ViewMode === ViewMode.ListView) {
-            return (
-                <Lists
-                    items={itemsResult?.Items ?? []}
-                    listOptions={getListOptions()}
-                />
-            );
-        }
-        return (
-            <Cards
-                items={itemsResult?.Items ?? []}
-                cardOptions={getCardOptions()}
-            />
-        );
-    }, [
-        libraryViewSettings.ViewMode,
-        itemsResult?.Items,
-        getListOptions,
-        getCardOptions,
-        noItemsMessage
-    ]);
+    const isListView = libraryViewSettings.ViewMode === ViewMode.ListView;
+    const render = useMemo<ItemsHostRender>(() => (
+        isListView ?
+            { kind: 'list', listOptions: getListOptions() } :
+            { kind: 'cards', cardOptions: getCardOptions() }
+    ), [getCardOptions, getListOptions, isListView]);
 
     const totalRecordCount = itemsResult?.TotalRecordCount ?? 0;
     const items = itemsResult?.Items ?? [];
@@ -229,9 +212,7 @@ const ItemsView: FC<ItemsViewProps> = ({
 
     const itemsContainerClass = classNames(
         'padded-left padded-right padded-right-withalphapicker',
-        libraryViewSettings.ViewMode === ViewMode.ListView ?
-            'vertical-list' :
-            'vertical-wrap'
+        isListView ? 'vertical-list' : 'vertical-wrap'
     );
 
     return (
@@ -381,18 +362,23 @@ const ItemsView: FC<ItemsViewProps> = ({
                 />
             )}
 
-            {isPending ? (
-                <Loading />
-            ) : (
-                <ItemsContainer
+            {isPending && <Loading />}
+
+            {!isPending && (items.length ? (
+                <ItemsHost
+                    items={items}
+                    render={render}
                     className={itemsContainerClass}
                     parentId={parentId}
+                    eventsToMonitor={viewType === LibraryTab.SeriesTimers ? seriesTimerEvents : userDataEvents}
                     reloadItems={refetch}
-                    queryKey={['ItemsViewByType']}
-                >
-                    {getItems()}
-                </ItemsContainer>
-            )}
+                    queryKey={itemsViewQueryKey}
+                />
+            ) : (
+                <Box className={itemsContainerClass}>
+                    <NoItemsMessage message={noItemsMessage} />
+                </Box>
+            ))}
 
             {!isPending && isPaginationEnabled && (
                 <Box
