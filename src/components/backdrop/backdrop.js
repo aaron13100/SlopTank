@@ -1,6 +1,9 @@
+// SlopTank modification notice: added or changed by SlopTank on 2026-11-29.
 import isEqual from 'lodash-es/isEqual';
 import { ServerConnections } from 'lib/jellyfin-apiclient';
+import { getItemImageUrl } from 'utils/image/itemImageUrl';
 import browser from '../../scripts/browser';
+import { setBlurhashPlaceholder } from '../images/imageLoader';
 import { playbackManager } from '../playback/playbackmanager';
 import dom from '../../utils/dom';
 import * as userSettings from '../../scripts/settings/userSettings';
@@ -16,65 +19,55 @@ function enableRotation() {
 }
 
 class Backdrop {
-    load(url, parent, existingBackdropImage) {
+    load({ url, blurhash }, parent, existingBackdropImage) {
+        const backdropImage = document.createElement('div');
+        backdropImage.classList.add('backdropImage');
+        const imageLayer = document.createElement('div');
+        imageLayer.classList.add('backdropImage');
+        backdropImage.appendChild(imageLayer);
+
+        if (setBlurhashPlaceholder(imageLayer, blurhash)) {
+            this.pendingBackdrop = backdropImage;
+            parent.appendChild(backdropImage);
+            internalBackdrop(true);
+        }
+
         const img = new Image();
-        const self = this;
 
         img.onload = () => {
-            if (self.isDestroyed) {
+            if (this.isDestroyed) {
                 return;
             }
 
-            const backdropImage = document.createElement('div');
-            backdropImage.classList.add('backdropImage');
+            this.pendingBackdrop = null;
+            imageLayer.removeAttribute('data-blurhash');
+            imageLayer.style.backgroundImage = `url('${url}')`;
+            existingBackdropImage?.classList.remove('displayingBackdropImage');
             backdropImage.classList.add('displayingBackdropImage');
-            backdropImage.style.backgroundImage = `url('${url}')`;
             backdropImage.setAttribute('data-url', url);
-
-            backdropImage.classList.add('backdropImageFadeIn');
             parent.appendChild(backdropImage);
 
-            if (!enableAnimation()) {
-                if (existingBackdropImage?.parentNode) {
-                    existingBackdropImage.parentNode.removeChild(existingBackdropImage);
-                }
-                internalBackdrop(true);
-                return;
-            }
-
-            const onAnimationComplete = () => {
-                dom.removeEventListener(backdropImage, dom.whichAnimationEvent(), onAnimationComplete, {
-                    once: true
-                });
-                if (backdropImage === self.currentAnimatingElement) {
-                    self.currentAnimatingElement = null;
-                }
-                if (existingBackdropImage?.parentNode) {
-                    existingBackdropImage.parentNode.removeChild(existingBackdropImage);
-                }
+            const finishFade = () => {
+                imageLayer.previousElementSibling?.remove();
+                existingBackdropImage?.remove();
             };
 
-            dom.addEventListener(backdropImage, dom.whichAnimationEvent(), onAnimationComplete, {
-                once: true
-            });
-
+            if (enableAnimation()) {
+                imageLayer.classList.add('backdropImageFadeIn');
+                dom.addEventListener(imageLayer, dom.whichAnimationEvent(), finishFade, { once: true });
+            } else {
+                finishFade();
+            }
             internalBackdrop(true);
         };
 
         img.src = url;
     }
 
-    cancelAnimation() {
-        const elem = this.currentAnimatingElement;
-        if (elem) {
-            elem.classList.remove('backdropImageFadeIn');
-            this.currentAnimatingElement = null;
-        }
-    }
-
     destroy() {
         this.isDestroyed = true;
-        this.cancelAnimation();
+        this.pendingBackdrop?.remove();
+        this.pendingBackdrop = null;
     }
 }
 
@@ -140,68 +133,43 @@ export function externalBackdrop(isEnabled) {
 }
 
 let currentLoadingBackdrop;
-function setBackdropImage(url) {
+function setBackdropImage(image) {
     if (currentLoadingBackdrop) {
         currentLoadingBackdrop.destroy();
         currentLoadingBackdrop = null;
     }
 
+    const artwork = typeof image === 'string' ? { url: image } : image;
     const elem = getBackdropContainer();
     const existingBackdropImage = elem.querySelector('.displayingBackdropImage');
 
-    if (existingBackdropImage && existingBackdropImage.getAttribute('data-url') === url) {
-        if (existingBackdropImage.getAttribute('data-url') === url) {
-            return;
-        }
-        existingBackdropImage.classList.remove('displayingBackdropImage');
+    if (existingBackdropImage?.getAttribute('data-url') === artwork.url) {
+        return;
     }
 
+    if (!existingBackdropImage) internalBackdrop(false);
+
     const instance = new Backdrop();
-    instance.load(url, elem, existingBackdropImage);
+    instance.load(artwork, elem, existingBackdropImage);
     currentLoadingBackdrop = instance;
 }
 
-function getItemImageUrls(item, imageOptions) {
-    imageOptions = imageOptions || {};
-
+function getItemBackdropImages(item) {
     const apiClient = ServerConnections.getApiClient(item.ServerId);
-    if (item.BackdropImageTags && item.BackdropImageTags.length > 0) {
-        return item.BackdropImageTags.map((imgTag, index) => {
-            return apiClient.getScaledImageUrl(item.BackdropItemId || item.Id, Object.assign(imageOptions, {
-                type: 'Backdrop',
-                tag: imgTag,
-                maxWidth: dom.getScreenWidth(),
-                index: index
-            }));
-        });
-    }
+    const hasOwnBackdrops = item.BackdropImageTags?.length;
+    const itemId = hasOwnBackdrops ? item.BackdropItemId || item.Id : item.ParentBackdropItemId;
+    const tags = hasOwnBackdrops ? item.BackdropImageTags : item.ParentBackdropImageTags;
+    const cssWidth = dom.getWindowSize().innerWidth;
 
-    if (item.ParentBackdropItemId && item.ParentBackdropImageTags?.length) {
-        return item.ParentBackdropImageTags.map((imgTag, index) => {
-            return apiClient.getScaledImageUrl(item.ParentBackdropItemId, Object.assign(imageOptions, {
-                type: 'Backdrop',
-                tag: imgTag,
-                maxWidth: dom.getScreenWidth(),
-                index: index
-            }));
-        });
-    }
-
-    return [];
-}
-
-function getImageUrls(items, imageOptions) {
-    const list = [];
-    const onImg = img => {
-        list.push(img);
-    };
-
-    for (let i = 0, length = items.length; i < length; i++) {
-        const itemImages = getItemImageUrls(items[i], imageOptions);
-        itemImages.forEach(onImg);
-    }
-
-    return list;
+    return tags?.map((tag, index) => getItemImageUrl(apiClient, {
+        itemId,
+        imageType: 'Backdrop',
+        tag,
+        cssWidth,
+        devicePixelRatio: window.devicePixelRatio || 1,
+        index,
+        blurhashes: item.ImageBlurHashes
+    })).filter(Boolean) ?? [];
 }
 
 function enabled() {
@@ -211,9 +179,9 @@ function enabled() {
 let rotationInterval;
 let currentRotatingImages = [];
 let currentRotationIndex = -1;
-export function setBackdrops(items, imageOptions, isEnabled = false) {
+export function setBackdrops(items, isEnabled = false) {
     if (isEnabled || enabled()) {
-        const images = getImageUrls(items, imageOptions);
+        const images = items.flatMap(getItemBackdropImages);
 
         if (images.length) {
             setBackdropImages(images);
@@ -241,7 +209,7 @@ export function setBackdropImages(images) {
 }
 
 function onRotationInterval() {
-    if (playbackManager.isPlayingLocally(['Video'])) {
+    if (!currentRotatingImages.length || playbackManager.isPlayingLocally(['Video'])) {
         return;
     }
 
@@ -265,14 +233,12 @@ function clearRotation() {
     currentRotationIndex = -1;
 }
 
-export function setBackdrop(url, imageOptions) {
-    if (url && typeof url !== 'string') {
-        url = getImageUrls([url], imageOptions)[0];
-    }
+export function setBackdrop(value) {
+    const image = value && typeof value !== 'string' ? getItemBackdropImages(value)[0] : value;
 
-    if (url) {
+    if (image) {
         clearRotation();
-        setBackdropImage(url);
+        setBackdropImage(image);
     } else {
         clearBackdrop();
     }

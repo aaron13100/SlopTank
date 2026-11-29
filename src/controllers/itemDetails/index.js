@@ -38,7 +38,8 @@ import * as userSettings from 'scripts/settings/userSettings';
 import { getPortraitShape, getSquareShape } from 'utils/card';
 import Dashboard from 'utils/dashboard';
 import Events from 'utils/events';
-import { getItemBackdropImageUrl } from 'utils/jellyfin-apiclient/backdropImage';
+import { getItemImageUrl } from 'utils/image/itemImageUrl';
+import { getItemBackdropImage } from 'utils/jellyfin-apiclient/backdropImage';
 import { toApi } from 'utils/jellyfin-apiclient/compat';
 
 import 'elements/emby-itemscontainer/emby-itemscontainer';
@@ -518,54 +519,54 @@ function renderBackdrop(page, item) {
         // If backdrops are disabled, but the header banner is enabled, add a class to the page to disable the transparency
         page.classList.toggle('noBackdropTransparency', isBannerEnabled && !userSettings.enableBackdrops());
 
-        setBackdrops([item], null, isBannerEnabled);
+        setBackdrops([item], isBannerEnabled);
     } else {
         clearBackdrop();
     }
 }
 
+function renderHeroArtwork(container, image) {
+    if (!image) {
+        container.replaceChildren();
+        return;
+    }
+
+    const imageLayer = document.createElement('div');
+    imageLayer.className = 'detailHeroImage';
+    container.replaceChildren(imageLayer);
+    imageLoader.setLazyImage(imageLayer, image.url, image.blurhash);
+}
+
 function renderHeaderBackdrop(page, item, apiClient) {
     // Details banner is disabled in user settings
     if (!userSettings.detailsBanner()) {
-        return false;
+        return;
     }
 
     // Disable item backdrop for books and people because they only have primary images
     if (item.Type === 'Person' || item.Type === 'Book') {
-        return false;
+        return;
     }
 
-    let hasbackdrop = false;
-    const itemBackdropElement = page.querySelector('#itemBackdrop');
+    const image = getItemBackdropImage(apiClient, item, dom.getWindowSize().innerWidth);
+    renderHeroArtwork(page.querySelector('#itemBackdrop'), image);
+}
 
-    const imgUrl = getItemBackdropImageUrl(apiClient, item, { maxWidth: dom.getScreenWidth() }, false);
+function renderHero(page, item) {
+    const apiClient = ServerConnections.getApiClient(item.ServerId);
 
-    if (imgUrl) {
-        imageLoader.lazyImage(itemBackdropElement, imgUrl);
-        hasbackdrop = true;
-    } else {
-        itemBackdropElement.style.backgroundImage = '';
+    renderImage(page, item, apiClient);
+    renderLogo(page, item, apiClient);
+    if (layoutManager.mobile) {
+        renderHeaderBackdrop(page, item, apiClient);
     }
-
-    return hasbackdrop;
+    renderBackdrop(page, item);
 }
 
 function reloadFromItem(instance, page, params, item, user) {
     const apiClient = ServerConnections.getApiClient(item.ServerId);
 
     libraryMenu.setTitle('');
-
-    // Start rendering the artwork first
-    renderImage(page, item, apiClient);
-
-    renderLogo(page, item, apiClient);
-
-    // Render the mobile header backdrop
-    if (layoutManager.mobile) {
-        renderHeaderBackdrop(page, item, apiClient);
-    }
-
-    renderBackdrop(page, item);
 
     // Render the main information for the item
     renderName(item, page.querySelector('.nameContainer'), params.context);
@@ -671,34 +672,20 @@ function reloadFromItem(instance, page, params, item, user) {
     autoFocus(page);
 }
 
-function logoImageUrl(item, apiClient, options) {
-    options = options || {};
-    options.type = 'Logo';
-
-    if (item.ImageTags?.Logo) {
-        options.tag = item.ImageTags.Logo;
-        return apiClient.getScaledImageUrl(item.Id, options);
-    }
-
-    if (item.ParentLogoImageTag) {
-        options.tag = item.ParentLogoImageTag;
-        return apiClient.getScaledImageUrl(item.ParentLogoItemId, options);
-    }
-
-    return null;
-}
-
 function renderLogo(page, item, apiClient) {
     const detailLogo = page.querySelector('.detailLogo');
-
-    const url = logoImageUrl(item, apiClient, {});
-
-    if (url) {
-        detailLogo.classList.remove('hide');
-        imageLoader.setLazyImage(detailLogo, url);
-    } else {
-        detailLogo.classList.add('hide');
-    }
+    const ownTag = item.ImageTags?.Logo;
+    const cssWidth = Number.parseFloat(window.getComputedStyle(detailLogo).width);
+    const image = getItemImageUrl(apiClient, {
+        itemId: ownTag ? item.Id : item.ParentLogoItemId,
+        imageType: 'Logo',
+        tag: ownTag || item.ParentLogoImageTag,
+        cssWidth,
+        devicePixelRatio: window.devicePixelRatio || 1,
+        blurhashes: item.ImageBlurHashes
+    });
+    detailLogo.classList.toggle('hide', !image);
+    renderHeroArtwork(detailLogo, image);
 }
 
 function showRecordingFields(instance, page, item, user) {
@@ -1874,9 +1861,7 @@ export default function (view, params) {
 
         const apiClient = getApiClient();
 
-        Promise.all([getPromise(apiClient, pageParams), apiClient.getCurrentUser()]).then(([item, user]) => {
-            currentItem = item;
-
+        const itemReady = getPromise(apiClient, pageParams).then(item => {
             // /web/details?id=&autoplay=1 previously triggered playback on load
             // (removed by commit 634485a0de/1a4a330dcc once the video route
             // itself became the durable, reloadable permalink). A link
@@ -1893,9 +1878,17 @@ export default function (view, params) {
             // permanently supported (section 3.8 rule 3).
             if (pageParams.autoplay && item.Id && item.ServerId) {
                 appRouter.replace('video?id=' + item.Id + '&serverId=' + item.ServerId);
-                return;
+                return null;
             }
 
+            renderHero(page, item);
+            return item;
+        });
+
+        Promise.all([itemReady, apiClient.getCurrentUser()]).then(([item, user]) => {
+            if (!item) return;
+
+            currentItem = item;
             reloadFromItem(instance, page, pageParams, item, user);
             resolvePrimaryEpisode(item);
             void canonicalizeLegacyGuidRoute({

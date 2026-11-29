@@ -233,8 +233,11 @@ describe('card logo', () => {
         const logoUrl = getLogoUrl(item, cardOptions({ showChannelLogo: true }));
 
         expect(logoUrl).toContain('/Items/channel-1/Images/Primary');
-        expect(logoUrl).toContain('tag=channel-tag');
-        expect(logoUrl).toContain('height=40');
+        expect(Object.fromEntries(new URL(logoUrl || serverAddress).searchParams)).toEqual({
+            tag: 'channel-tag',
+            maxWidth: '160',
+            quality: '82'
+        });
     });
 
     it('builds a parent logo URL from ParentLogoItemId when showLogo is set', () => {

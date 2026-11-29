@@ -1,3 +1,4 @@
+// SlopTank modification notice: added or changed by SlopTank on 2026-11-29.
 import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client/models/base-item-dto';
 import { BaseItemKind } from '@jellyfin/sdk/lib/generated-client/models/base-item-kind';
 import type { ApiClient } from 'jellyfin-apiclient';
@@ -54,6 +55,9 @@ export function buildCardImage(
         blurhashAttrib = `data-blurhash="${blurhash}"`;
     }
 
+    const imageClass = 'cardImageContainer coveredImage cardContent' + (imgUrl ? ' lazy' : '');
+    const imageAttributes = imgUrl ? `data-src="${imgUrl}" ${blurhashAttrib}` : '';
+
     return (
         `<div class="card ${shape}Card">
     <div class="cardBox">
@@ -62,10 +66,9 @@ export function buildCardImage(
                 ${cardPadderIcon}
             </div>
             <div
-                class="cardImageContainer coveredImage cardContent lazy"
+                class="${imageClass}"
                 style="cursor: default;"
-                data-src="${imgUrl}"
-                ${blurhashAttrib}
+                ${imageAttributes}
             ></div>
         </div>
     </div>

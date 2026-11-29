@@ -1,3 +1,4 @@
+// SlopTank modification notice: added or changed by SlopTank on 2026-11-29.
 import Worker from './blurhash.worker.ts'; // eslint-disable-line import/default
 import * as lazyLoader from '../lazyLoader/lazyLoaderIntersectionObserver';
 import * as userSettings from '../../scripts/settings/userSettings';
@@ -11,7 +12,7 @@ worker.addEventListener(
         const elems = targetDic[hsh];
         if (elems?.length) {
             for (const elem of elems) {
-                drawBlurhash(elem, pixels, width, height);
+                drawBlurhash(elem, pixels, width, height, hsh);
             }
             delete targetDic[hsh];
         }
@@ -26,7 +27,7 @@ export function lazyImage(elem, source = elem.getAttribute('data-src')) {
     fillImageElement(elem, source);
 }
 
-function drawBlurhash(target, pixels, width, height) {
+function drawBlurhash(target, pixels, width, height, hash) {
     const canvas = document.createElement('canvas');
     canvas.setAttribute('aria-hidden', 'true');
     canvas.width = width;
@@ -38,6 +39,10 @@ function drawBlurhash(target, pixels, width, height) {
     ctx.putImageData(imgData, 0, 0);
 
     requestAnimationFrame(() => {
+        if (!target.isConnected || target.getAttribute('data-blurhash') !== hash) {
+            return;
+        }
+
         // This class is just an utility class, so users can customize the canvas using their own CSS.
         canvas.classList.add('blurhash-canvas');
 
@@ -124,6 +129,7 @@ function fillImageElement(elem, url) {
                 elem.setAttribute('src', url);
             }
             elem.removeAttribute('data-src');
+            elem.removeAttribute('data-blurhash');
 
             if (userSettings.enableFastFadein()) {
                 elem.classList.add('lazy-image-fadein-fast');
@@ -163,10 +169,14 @@ function emptyImageElement(elem) {
 export function lazyChildren(elem) {
     if (userSettings.enableBlurhash()) {
         for (const lazyElem of elem.querySelectorAll('.lazy')) {
+            if (lazyElem.classList.contains('blurhashed') || lazyElem.classList.contains('non-blurhashable')) {
+                continue;
+            }
+
             const blurhashstr = lazyElem.getAttribute('data-blurhash');
-            if (!lazyElem.classList.contains('blurhashed', 'non-blurhashable') && blurhashstr) {
+            if (blurhashstr) {
                 itemBlurhashing(lazyElem, blurhashstr);
-            } else if (!blurhashstr && !lazyElem.classList.contains('blurhashed')) {
+            } else {
                 lazyElem.classList.add('non-blurhashable');
             }
         }
@@ -234,15 +244,29 @@ export function getPrimaryImageAspectRatio(items) {
 }
 
 export function fillImages(elems) {
-    for (let i = 0, length = elems.length; i < length; i++) {
-        const elem = elems[0];
+    for (const elem of elems) {
         fillImage(elem);
     }
 }
 
-export function setLazyImage(element, url) {
+/**
+ * Queue the same placeholder used by cards for an eagerly loaded image.
+ * @param {HTMLElement} element - Image layer with room for a canvas sibling.
+ * @param {string} hash - The art's blurhash.
+ * @returns {boolean} Whether a placeholder was requested.
+ */
+export function setBlurhashPlaceholder(element, hash) {
+    if (!hash || !userSettings.enableBlurhash()) return false;
+
+    element.setAttribute('data-blurhash', hash);
+    itemBlurhashing(element, hash);
+    return true;
+}
+
+export function setLazyImage(element, url, blurhash) {
     element.classList.add('lazy');
     element.setAttribute('data-src', url);
+    setBlurhashPlaceholder(element, blurhash);
     lazyImage(element);
 }
 

@@ -17,6 +17,7 @@ import globalize from 'lib/globalize';
 import { ServerConnections } from 'lib/jellyfin-apiclient';
 import { getBackdropShape, getPortraitShape, getSquareShape } from 'utils/card';
 import { getItemTypeIcon, getLibraryIcon } from 'utils/image';
+import { getItemImageUrl } from 'utils/image/itemImageUrl';
 
 import focusManager from '../focusManager';
 import imageLoader from '../images/imageLoader';
@@ -254,8 +255,8 @@ function buildCardsHtmlInternal(items, options) {
 
 /**
  * @typedef {Object} CardImageUrl
- * @property {string} imgUrl - Image URL.
- * @property {string} blurhash - Image blurhash.
+ * @property {string | null} imgUrl - Image URL.
+ * @property {string | undefined} blurhash - Image blurhash.
  * @property {boolean} forceName - Force name.
  * @property {boolean} coverImage - Use cover style.
  */
@@ -270,11 +271,8 @@ function buildCardsHtmlInternal(items, options) {
 export function getCardImageUrl(item, apiClient, options, shape) {
     item = item.ProgramInfo || item;
 
-    const width = options.width;
-    let height = null;
     const primaryImageAspectRatio = item.PrimaryImageAspectRatio;
     let forceName = false;
-    let imgUrl = null;
     let imgTag = null;
     let coverImage = false;
     const uiAspect = getDesiredAspect(shape);
@@ -317,7 +315,6 @@ export function getCardImageUrl(item, apiClient, options, shape) {
     } else if (item.ImageTags?.Primary && (item.Type !== 'Episode' || item.ChildCount !== 0)) {
         imgType = 'Primary';
         imgTag = item.ImageTags.Primary;
-        height = width && primaryImageAspectRatio ? Math.round(width / primaryImageAspectRatio) : null;
 
         if (options.preferThumb && options.showTitle !== false) {
             forceName = true;
@@ -334,7 +331,6 @@ export function getCardImageUrl(item, apiClient, options, shape) {
         imgType = 'Primary';
         imgTag = item.PrimaryImageTag;
         itemId = item.PrimaryImageItemId;
-        height = width && primaryImageAspectRatio ? Math.round(width / primaryImageAspectRatio) : null;
 
         if (options.preferThumb && options.showTitle !== false) {
             forceName = true;
@@ -351,7 +347,6 @@ export function getCardImageUrl(item, apiClient, options, shape) {
         imgType = 'Primary';
         imgTag = item.AlbumPrimaryImageTag;
         itemId = item.AlbumId;
-        height = width && primaryImageAspectRatio ? Math.round(width / primaryImageAspectRatio) : null;
 
         if (primaryImageAspectRatio && uiAspect) {
             coverImage = (Math.abs(primaryImageAspectRatio - uiAspect) / uiAspect) <= 0.2;
@@ -380,29 +375,18 @@ export function getCardImageUrl(item, apiClient, options, shape) {
     }
     /* eslint-enable sonarjs/no-duplicated-branches */
 
-    if (!itemId) {
-        itemId = item.Id;
-    }
-
-    if (imgTag && imgType) {
-        // TODO: This place is a mess. Could do with a good spring cleaning.
-        if (!height && width && uiAspect) {
-            height = width / uiAspect;
-        }
-        imgUrl = apiClient.getScaledImageUrl(itemId, {
-            type: imgType,
-            fillHeight: height,
-            fillWidth: width,
-            quality: 96,
-            tag: imgTag
-        });
-    }
-
-    const blurHashes = options.imageBlurhashes || item.ImageBlurHashes || {};
+    const image = imgType && getItemImageUrl(apiClient, {
+        itemId: itemId || item.Id,
+        imageType: imgType,
+        tag: imgTag,
+        cssWidth: options.width,
+        devicePixelRatio: window.devicePixelRatio || 1,
+        blurhashes: options.imageBlurhashes || item.ImageBlurHashes
+    });
 
     return {
-        imgUrl: imgUrl,
-        blurhash: blurHashes[imgType]?.[imgTag],
+        imgUrl: image?.url ?? null,
+        blurhash: image?.blurhash,
         forceName: forceName,
         coverImage: coverImage
     };
@@ -853,20 +837,23 @@ function buildCard(index, item, apiClient, options) {
     let footerOverlayed = false;
 
     let logoUrl;
-    const logoHeight = 40;
 
     if (options.showChannelLogo && item.ChannelPrimaryImageTag) {
-        logoUrl = apiClient.getScaledImageUrl(item.ChannelId, {
-            type: 'Primary',
-            height: logoHeight,
-            tag: item.ChannelPrimaryImageTag
-        });
+        logoUrl = getItemImageUrl(apiClient, {
+            itemId: item.ChannelId,
+            imageType: 'Primary',
+            tag: item.ChannelPrimaryImageTag,
+            cssWidth: options.width,
+            devicePixelRatio: window.devicePixelRatio || 1
+        })?.url;
     } else if (options.showLogo && item.ParentLogoImageTag) {
-        logoUrl = apiClient.getScaledImageUrl(item.ParentLogoItemId, {
-            type: 'Logo',
-            height: logoHeight,
-            tag: item.ParentLogoImageTag
-        });
+        logoUrl = getItemImageUrl(apiClient, {
+            itemId: item.ParentLogoItemId,
+            imageType: 'Logo',
+            tag: item.ParentLogoImageTag,
+            cssWidth: options.width,
+            devicePixelRatio: window.devicePixelRatio || 1
+        })?.url;
     }
 
     if (overlayText) {
