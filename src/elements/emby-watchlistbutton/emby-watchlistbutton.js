@@ -67,9 +67,8 @@ async function onClick(e) {
         if (button.dataset.activation === activation) {
             setState(button, wasInWatchlist);
         }
-        const errorLabel = wasInWatchlist == null
-            ? 'Watchlist'
-            : (wasInWatchlist ? 'ErrorRemovingFromWatchlist' : 'ErrorAddingToWatchlist');
+        const membershipErrorLabel = wasInWatchlist ? 'ErrorRemovingFromWatchlist' : 'ErrorAddingToWatchlist';
+        const errorLabel = wasInWatchlist == null ? 'Watchlist' : membershipErrorLabel;
         toast(globalize.translate(errorLabel) + await deleteErrorSuffix(error));
     } finally {
         button.removeAttribute('aria-busy');

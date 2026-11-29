@@ -339,9 +339,9 @@ function renderPrimaryPlayAction(page, item, resolvedEpisode) {
     button.dataset.action = canResume ? ItemAction.Resume : ItemAction.Play;
 
     const progress = page.querySelector('.detailPrimaryProgress');
-    progress.value = progressItem.RunTimeTicks
-        ? 100 * (progressItem.UserData?.PlaybackPositionTicks || 0) / progressItem.RunTimeTicks
-        : progressItem.UserData?.PlayedPercentage || 0;
+    progress.value = progressItem.RunTimeTicks ?
+        100 * (progressItem.UserData?.PlaybackPositionTicks || 0) / progressItem.RunTimeTicks :
+        progressItem.UserData?.PlayedPercentage || 0;
     progress.classList.toggle('hide', !canResume);
     hideAll(page, 'btnRestart', canResume);
 }
