@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-09-08, 2026-09-09, 2026-11-05, 2026-11-15.
+// SlopTank modification notice: added or changed by SlopTank on 2026-09-08, 2026-09-09, 2026-11-05, 2026-11-15, 2026-11-29.
 import 'webcomponents.js/webcomponents-lite';
 import Sortable from 'sortablejs';
 
@@ -324,6 +324,8 @@ ItemsContainerPrototype.attachedCallback = function () {
 };
 
 ItemsContainerPrototype.detachedCallback = function () {
+    clearTimeout(this.refreshTimeout);
+    this.refreshTimeout = null;
     clearRefreshInterval(this);
 
     this.enableMultiSelect(false);
@@ -396,6 +398,11 @@ ItemsContainerPrototype.refreshItems = function () {
         }
         if (this.paused) {
             this.needsRefresh = true;
+            return;
+        }
+        // A null getItemsHtml leaves rendering to the owner that supplied fetchData.
+        if (getItemsHtml === null) {
+            resetRefreshInterval(this);
             return;
         }
         onDataFetched.call(this, result);
