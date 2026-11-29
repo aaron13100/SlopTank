@@ -1,30 +1,23 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-10-07, 2026-11-15.
+// SlopTank modification notice: added or changed by SlopTank on 2026-10-07, 2026-11-15, 2026-11-29.
 /**
- * Fetches the server-computed episode content-end boundary used to time the
- * Up Next prompt.
+ * Fetches a detected credits start to time the Up Next prompt.
  *
  * The server answers GET MediaSegments/{itemId}/EpisodeContentEnd with the
- * boundary in ticks: the terminal Outro segment's start when one exists, else
- * MaxResumePct percent of the runtime, with a null ContentEndTicks when
- * nothing computable is known. A non-episode item answers 404.
+ * boundary in ticks and its source. Up Next uses the server boundary for a
+ * terminal Outro. Otherwise the fixed end window applies.
  * @module controllers/playback/video/episodeContentEnd
  */
 
 /**
- * Fetch the server-computed episode content-end boundary for the Up Next
- * prompt.
+ * Fetch the detected credits start for the Up Next prompt.
  *
- * Resolves to { ContentEndTicks, Source } exactly as the server reports it,
- * or to null on any failure: a legacy server without the endpoint, an
- * offline client, or a non-episode item (HTTP 404). Callers keep their
- * defensive default timing on null; a failed fetch must never break
- * playback, so nothing here rejects and nothing logs louder than
- * console.debug.
+ * Keeps the reported Source and supplies ContentEndTicks only for a terminal
+ * Outro. Missing boundaries and failed requests use the fixed end window.
  *
  * @param {object} apiClient - API client of the server playing the item.
  * @param {string} itemId - Id of the item being played.
  * @returns {Promise<{ContentEndTicks: number|null, Source: string|null}|null>}
- *   The parsed boundary, or null when it cannot be obtained.
+ *   The parsed source and eligible boundary, or null when the request fails.
  */
 export function fetchEpisodeContentEnd(apiClient, itemId) {
     return apiClient.ajax({
@@ -33,7 +26,9 @@ export function fetchEpisodeContentEnd(apiClient, itemId) {
         dataType: 'json'
     }).then(
         response => ({
-            ContentEndTicks: response?.ContentEndTicks ?? null,
+            ContentEndTicks: response?.Source === 'TerminalOutro'
+                ? response.ContentEndTicks ?? null
+                : null,
             Source: response?.Source ?? null
         }),
         error => {

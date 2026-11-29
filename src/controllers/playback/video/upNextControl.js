@@ -1,15 +1,13 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-09-24, 2026-10-07, 2026-11-15.
+// SlopTank modification notice: added or changed by SlopTank on 2026-09-24, 2026-10-07, 2026-11-15, 2026-11-29.
 /**
  * Owns the 'up next' episode card shown near the end of playback.
  *
  * video/index.js constructs this and injects its dependencies.
  *
  * showComingUpNextIfNeeded takes (player, currentItem, currentTimeTicks,
- * runtimeTicks, [contentEndTicks]): when the caller hands in the
- * server-computed episode content-end boundary it is authoritative and the
- * prompt fires as playback crosses it; when it is absent (legacy server,
- * failed fetch) the historical fixed 30/35/40-second window with the
- * 10-minute floor applies.
+ * runtimeTicks, [contentEndTicks]). The caller supplies a server boundary
+ * only for a detected credits start. Otherwise the fixed 30/35/40-second
+ * end window and 10-minute runtime floor apply.
  *
  * @module controllers/playback/video/upNextControl
  */
@@ -57,11 +55,9 @@ export function createUpNextControl(options) {
         if (runtimeTicks && currentTimeTicks && !comingUpNextDisplayed && !osd.getVisibleMenu() && currentItem.Type === 'Episode' && userSettings.enableNextVideoInfoOverlay()) {
             const timeRemainingTicks = runtimeTicks - currentTimeTicks;
 
-            // The server-computed content-end boundary (terminal Outro
-            // start, else MaxResumePct of runtime) is authoritative: prompt
-            // as soon as playback crosses it, without the fixed windows or
-            // the 10-minute floor or a competing remaining-time threshold.
-            // Do not prompt at or after the natural end of playback.
+            // Detected credits can trigger the prompt before the fixed end
+            // window and on episodes shorter than 10 minutes, while playback
+            // is still before its natural end.
             if (contentEndTicks > 0) {
                 if (currentTimeTicks >= contentEndTicks && currentTimeTicks < runtimeTicks) {
                     showComingUpNext(player);
@@ -69,8 +65,7 @@ export function createUpNextControl(options) {
                 return;
             }
 
-            // No boundary available (legacy server, failed fetch): the
-            // historical fixed timing.
+            // Unknown credits use the fixed end window.
             let showAtSecondsLeft = 30;
             if (runtimeTicks >= 50 * TICKS_PER_MINUTE) {
                 showAtSecondsLeft = 40;
