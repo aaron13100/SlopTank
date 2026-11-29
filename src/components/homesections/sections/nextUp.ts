@@ -43,6 +43,7 @@ function getNextUpItemsHtmlFn(
         const cardLayout = false;
         return cardBuilder.getCardsHtml({
             items: items,
+            surface: 'nextUp',
             preferThumb: true,
             inheritThumb: !useEpisodeImages,
             shape: getBackdropShape(enableOverflow),
@@ -50,7 +51,6 @@ function getNextUpItemsHtmlFn(
             showTitle: true,
             showParentTitle: true,
             lazy: true,
-            overlayPlayButton: true,
             context: 'home',
             centerText: !cardLayout,
             allowBottomPadding: !enableOverflow,

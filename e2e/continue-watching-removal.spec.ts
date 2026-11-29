@@ -102,19 +102,15 @@ async function saveUserData(page: Page, itemId: string, data: Partial<UserDataSn
     }, { id: itemId, userData: data });
 }
 
-// The card's "more" trigger has two markups depending on layoutManager.mobile
-// (cardBuilder.js): a `.btnCardOptions` footer button on mobile, and a
-// `.cardOverlayButton[data-action="menu"]` hover overlay button on desktop.
-// Playwright's default chromium project runs at a desktop viewport (no
-// touch/mobile emulation), so it always gets the overlay markup; `.btnCardOptions`
-// is never present in that DOM (observed 2026-09-21: onScreenState reported
-// found:false, not just off-screen, confirming the element never existed).
+// The overlay holds the card menu on both layouts. A fine pointer exposes it
+// when the card is hovered or one of its controls has focus.
 const CARD_MENU_BUTTON_SELECTOR = '.cardOverlayButton[data-action="menu"]';
 
 async function openCardMenu(page: Page, itemId: string): Promise<void> {
     const card = continueWatchingCard(page, itemId);
     await expect(card).toBeVisible();
     await card.scrollIntoViewIfNeeded();
+    await card.hover();
     const state = await onScreenState(page, `[data-id="${itemId}"] ${CARD_MENU_BUTTON_SELECTOR}`);
     expect(state.reachable, `card options button should be reachable: ${JSON.stringify(state)}`).toBe(true);
     await card.locator(CARD_MENU_BUTTON_SELECTOR).click();
@@ -356,9 +352,8 @@ test.describe('touch navigation', () => {
         const card = continueWatchingCard(page, config.itemId);
         await expect(card).toBeVisible();
         await expect(page.locator('html')).toHaveClass(/layout-mobile/);
-        // Resume cards use the compact mobile layout without a footer menu.
-        // Their title opens the details page, whose More control is touchable.
-        await card.locator('.cardText a').first().tap();
+        // The resume card's Details control leads to the item menu on touch.
+        await card.locator('.cardOverlayButton-info').tap();
         const trigger = page.locator('.btnMoreCommands:visible');
         await expect(trigger).toBeVisible();
         await trigger.scrollIntoViewIfNeeded();

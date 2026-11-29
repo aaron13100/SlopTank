@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-09-08, 2026-09-09.
+// SlopTank modification notice: added or changed by SlopTank on 2026-09-08, 2026-09-09, 2026-11-29.
 /**
  * "Shortcut" action handlers for BaseItems.
  */
@@ -241,12 +241,18 @@ function executeAction(card, target, action) {
     }
 
     switch (action) {
-        case ItemAction.Link:
-            appRouter.showItem(item, {
-                context: card.getAttribute('data-context'),
-                parentId: card.getAttribute('data-parentid')
-            });
+        case ItemAction.Link: {
+            const href = target.matches('a[href]') ? target.getAttribute('href') : null;
+            if (href && href !== '#') {
+                appRouter.show(href);
+            } else {
+                appRouter.showItem(item, {
+                    context: card.getAttribute('data-context'),
+                    parentId: card.getAttribute('data-parentid')
+                });
+            }
             break;
+        }
         case ItemAction.ProgramDialog:
             showProgramDialog(item);
             break;
@@ -419,6 +425,10 @@ export function onClick(e) {
         }
 
         if (action && action !== ItemAction.None) {
+            if (action === ItemAction.Link && (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button === 1)) {
+                return;
+            }
+
             executeAction(card, actionElement, action);
 
             e.preventDefault();

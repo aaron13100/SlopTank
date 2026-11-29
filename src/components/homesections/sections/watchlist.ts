@@ -63,6 +63,7 @@ function getWatchlistItemsHtmlFn(serverId: string, { enableOverflow }: SectionOp
     return function (items: BaseItemDto[]) {
         return cardBuilder.getCardsHtml({
             items: items,
+            surface: 'grid',
             preferThumb: true,
             shape: getBackdropShape(enableOverflow),
             overlayText: false,
@@ -70,7 +71,6 @@ function getWatchlistItemsHtmlFn(serverId: string, { enableOverflow }: SectionOp
             showParentTitle: true,
             lazy: true,
             showDetailsMenu: true,
-            overlayPlayButton: true,
             context: 'home',
             centerText: true,
             allowBottomPadding: false,

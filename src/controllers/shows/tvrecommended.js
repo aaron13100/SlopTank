@@ -122,11 +122,11 @@ function loadResume(view, userId, parentId) {
         const container = view.querySelector('#resumableItems');
         cardBuilder.buildCards(result.Items, {
             itemsContainer: container,
+            surface: 'continueWatching',
             preferThumb: true,
             inheritThumb: !userSettings.useEpisodeImagesInNextUpAndResume(),
             shape: getBackdropShape(enableScrollX()),
             scalable: true,
-            overlayPlayButton: true,
             allowBottomPadding: allowBottomPadding,
             cardLayout: false,
             showTitle: true,
@@ -201,6 +201,7 @@ function loadNextUp(view, userId, parentId) {
         cardBuilder.buildCards(result.Items, {
             parentContainer: section,
             itemsContainer: container,
+            surface: 'nextUp',
             preferThumb: true,
             inheritThumb: !userSettings.useEpisodeImagesInNextUpAndResume(),
             shape: 'backdrop',
@@ -209,7 +210,6 @@ function loadNextUp(view, userId, parentId) {
             showParentTitle: true,
             overlayText: false,
             centerText: true,
-            overlayPlayButton: true,
             cardLayout: false
         });
         loading.hide();

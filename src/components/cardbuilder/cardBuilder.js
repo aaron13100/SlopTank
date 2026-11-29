@@ -24,8 +24,7 @@ import indicators from '../indicators/indicators';
 import itemHelper from '../itemHelper';
 import layoutManager from '../layoutManager';
 import { playbackManager } from '../playback/playbackmanager';
-import { appRouter } from '../router/appRouter';
-import itemShortcuts from '../shortcuts';
+import { getTilePlayAction, resolveTileAction } from './tileAction';
 
 import 'elements/emby-button/paper-icon-button-light';
 
@@ -415,12 +414,10 @@ export function getCardImageUrl(item, apiClient, options, shape) {
  * @param {string} cssClass - Base CSS class to use for the lines.
  * @param {boolean} forceLines - Flag to force the rendering of all lines.
  * @param {boolean} isOuterFooter - Flag to mark the text lines as outer footer.
- * @param {string} cardLayout - DEPRECATED
- * @param {boolean} addRightMargin - Flag to add a right margin to the text.
  * @param {number} maxLines - Maximum number of lines to render.
  * @returns {string} HTML markup for the card's text.
  */
-function getCardTextLines(lines, cssClass, forceLines, isOuterFooter, cardLayout, addRightMargin, maxLines) {
+function getCardTextLines(lines, cssClass, forceLines, isOuterFooter, maxLines) {
     let html = '';
 
     let valid = 0;
@@ -432,10 +429,6 @@ function getCardTextLines(lines, cssClass, forceLines, isOuterFooter, cardLayout
             currentCssClass += ' cardText-secondary';
         } else if (valid === 0 && isOuterFooter) {
             currentCssClass += ' cardText-first';
-        }
-
-        if (addRightMargin) {
-            currentCssClass += ' cardText-rightmargin';
         }
 
         if (text) {
@@ -516,31 +509,14 @@ export function getCardFooterText(item, apiClient, options, footerClass, progres
     const showTitle = options.showTitle === 'auto' ? true : (options.showTitle || item.Type === 'PhotoAlbum' || item.Type === 'Folder');
     const showOtherText = flags.isOuterFooter ? !flags.overlayText : flags.overlayText;
 
-    if (flags.isOuterFooter && options.cardLayout && layoutManager.mobile && options.cardFooterAside !== 'none') {
-        html += `<button is="paper-icon-button-light" class="itemAction btnCardOptions cardText-secondary" data-action="${ItemAction.Menu}" title="${globalize.translate('ButtonMore')}"><span class="material-icons more_vert" aria-hidden="true"></span></button>`;
-    }
-
     const cssClass = options.centerText ? 'cardText cardTextCentered' : 'cardText';
-    const serverId = item.ServerId || options.serverId;
 
     let lines = [];
     const parentTitleUnderneath = item.Type === 'MusicAlbum' || item.Type === 'Audio' || item.Type === 'MusicVideo';
     let titleAdded;
 
     if (showOtherText && (options.showParentTitle || options.showParentTitleOrTitle) && !parentTitleUnderneath) {
-        if (flags.isOuterFooter && item.Type === 'Episode' && item.SeriesName) {
-            if (item.SeriesId) {
-                lines.push(getTextActionButton({
-                    Id: item.SeriesId,
-                    ServerId: serverId,
-                    Name: item.SeriesName,
-                    Type: 'Series',
-                    IsFolder: true
-                }));
-            } else {
-                lines.push(escapeHtml(item.SeriesName));
-            }
-        } else if (isUsingLiveTvNaming(item.Type)) {
+        if (isUsingLiveTvNaming(item.Type)) {
             lines.push(escapeHtml(item.Name));
 
             if (!item.EpisodeTitle && !item.IndexNumber) {
@@ -565,27 +541,13 @@ export function getCardFooterText(item, apiClient, options, footerClass, progres
             includeParentInfo: options.includeParentInfoInTitle
         });
 
-        lines.push(getTextActionButton({
-            Id: item.Id,
-            ServerId: serverId,
-            Name: name,
-            Type: item.Type,
-            CollectionType: item.CollectionType,
-            IsFolder: item.IsFolder
-        }));
+        lines.push(escapeHtml(name));
     }
 
     if (showOtherText) {
         if (options.showParentTitle && parentTitleUnderneath) {
             if (flags.isOuterFooter && item.AlbumArtists?.length) {
-                const artistText = item.AlbumArtists
-                    .map(artist => {
-                        artist.ServerId = serverId;
-                        artist.Type = BaseItemKind.MusicArtist;
-                        artist.IsFolder = true;
-                        return getTextActionButton(artist);
-                    })
-                    .join(' / ');
+                const artistText = item.AlbumArtists.map(artist => escapeHtml(artist.Name)).join(' / ');
                 lines.push(artistText);
             } else {
                 lines.push(escapeHtml(isUsingLiveTvNaming(item.Type) ? item.Name : (item.SeriesName || item.Series || item.Album || item.AlbumArtist || '')));
@@ -663,20 +625,7 @@ export function getCardFooterText(item, apiClient, options, footerClass, progres
         }
 
         if (options.showChannelName) {
-            if (item.ChannelId) {
-                lines.push(getTextActionButton({
-
-                    Id: item.ChannelId,
-                    ServerId: serverId,
-                    Name: item.ChannelName,
-                    Type: 'TvChannel',
-                    MediaType: item.MediaType,
-                    IsFolder: false
-
-                }, item.ChannelName));
-            } else {
-                lines.push(escapeHtml(item.ChannelName || '') || '&nbsp;');
-            }
+            lines.push(escapeHtml(item.ChannelName || '') || '&nbsp;');
         }
 
         if (options.showCurrentProgram && item.Type === 'TvChannel') {
@@ -743,12 +692,15 @@ export function getCardFooterText(item, apiClient, options, footerClass, progres
         lines = [escapeHtml(item.Name)];
     }
 
-    const addRightTextMargin = flags.isOuterFooter && options.cardLayout && !options.centerText && options.cardFooterAside !== 'none' && layoutManager.mobile;
-
-    html += getCardTextLines(lines, cssClass, !options.overlayText, flags.isOuterFooter, options.cardLayout, addRightTextMargin, options.lines);
+    html += getCardTextLines(lines, cssClass, !options.overlayText, flags.isOuterFooter, options.lines);
 
     if (progressHtml) {
         html += progressHtml;
+    }
+
+    if (html && flags.isOuterFooter && urls.href) {
+        const linkClass = urls.logoUrl || options.cardLayout ? footerClass + ' cardFooterLink' : 'cardFooterLink';
+        return `<a class="${linkClass} itemAction" data-action="${ItemAction.Link}" href="${escapeHtml(urls.href)}" tabindex="-1">${html}</a>`;
     }
 
     if (html && (!flags.isOuterFooter || urls.logoUrl || options.cardLayout)) {
@@ -757,32 +709,6 @@ export function getCardFooterText(item, apiClient, options, footerClass, progres
         //cardFooter
         html += '</div>';
     }
-
-    return html;
-}
-
-/**
- * Generates the HTML markup for the action button.
- * @param {Object} item - Item used to generate the action button.
- * @param {string} text - Text of the action button.
- * @param {string} serverId - ID of the server.
- * @returns {string} HTML markup of the action button.
- */
-function getTextActionButton(item, text, serverId) {
-    if (!text) {
-        text = itemHelper.getDisplayName(item);
-    }
-
-    text = escapeHtml(text);
-
-    if (layoutManager.tv) {
-        return text;
-    }
-
-    const url = appRouter.getRouteUrl(item);
-    let html = '<a href="' + url + '" ' + itemShortcuts.getShortcutAttributesHtml(item, serverId) + ' class="itemAction textActionButton" title="' + text + `" data-action="${ItemAction.Link}">`;
-    html += text;
-    html += '</a>';
 
     return html;
 }
@@ -888,12 +814,18 @@ function importRefreshIndicator() {
  * @returns {string} HTML markup for the generated card.
  */
 function buildCard(index, item, apiClient, options) {
+    const tileAction = resolveTileAction(item, {
+        surface: options.surface || 'grid',
+        isPlayable: playbackManager.canPlay(item),
+        routeOptions: { context: options.context, parentId: options.parentId, serverId: options.serverId }
+    });
     const action = resolveAction({
-        defaultAction: options.action || ItemAction.Link,
+        defaultAction: options.action || (tileAction.primary === 'details' ? ItemAction.Link : tileAction.primary),
         isFolder: item.IsFolder,
         isPhoto: item.MediaType === 'Photo'
     });
 
+    const href = action === ItemAction.Link ? tileAction.href : null;
     let shape = options.shape;
 
     if (shape === 'mixed') {
@@ -914,7 +846,7 @@ function buildCard(index, item, apiClient, options) {
     });
 
     let footerCssClass;
-    let progressHtml = indicators.getProgressBarHtml(item);
+    let progressHtml = getCardProgressHtml(item, tileAction.infoButton && !!tileAction.playButton);
 
     let innerCardFooter = '';
 
@@ -968,7 +900,7 @@ function buildCard(index, item, apiClient, options) {
             logoUrl = null;
         }
 
-        outerCardFooter = getCardFooterText(item, apiClient, options, footerCssClass, progressHtml, { forceName, overlayText, isOuterFooter: true }, { imgUrl, logoUrl });
+        outerCardFooter = getCardFooterText(item, apiClient, options, footerCssClass, progressHtml, { forceName, overlayText, isOuterFooter: true }, { imgUrl, logoUrl, href });
     }
 
     const cardBoxClass = resolveCardBoxCssClasses({
@@ -976,58 +908,17 @@ function buildCard(index, item, apiClient, options) {
         cardLayout: options.cardLayout
     });
 
-    let overlayButtons = '';
-    if (layoutManager.mobile) {
-        let overlayPlayButton = options.overlayPlayButton;
+    const overlayButtons = getCardOverlayButtons(item, tileAction, options);
+    const imageTag = href ? 'a' : 'button';
+    const imageAction = href ? `href="${escapeHtml(href)}"` : 'type="button"';
+    const imageAttributes = imgUrl ? ` data-src="${imgUrl}"` : '';
+    const blurhashAttribute = blurhash ? ` data-blurhash="${blurhash}"` : '';
+    const imageClasses = `${cardImageContainerClasses} cardContent itemAction${imgUrl ? ' lazy' : ''}`;
+    // Don't use the IMG tag with Safari because it puts a white border around it.
+    let cardImageContainerOpen = `<${imageTag} ${imageAction} data-action="${action}" class="${imageClasses}"${imageAttributes}${blurhashAttribute} aria-label="${escapeHtml(item.Name)}">`;
+    const cardImageContainerClose = `</${imageTag}>`;
 
-        if (overlayPlayButton == null && !options.overlayMoreButton && !options.overlayInfoButton && !options.cardLayout) {
-            overlayPlayButton = item.MediaType === 'Video';
-        }
-
-        const btnCssClass = 'cardOverlayButton cardOverlayButton-br itemAction';
-
-        if (options.centerPlayButton) {
-            overlayButtons += `<button is="paper-icon-button-light" class="${btnCssClass} cardOverlayButton-centered" data-action="${ItemAction.Play}" title="${globalize.translate('Play')}"><span class="material-icons cardOverlayButtonIcon play_arrow" aria-hidden="true"></span></button>`;
-        }
-
-        if (overlayPlayButton && !item.IsPlaceHolder && (item.LocationType !== 'Virtual' || !item.MediaType || item.Type === 'Program') && item.Type !== 'Person') {
-            overlayButtons += `<button is="paper-icon-button-light" class="${btnCssClass}" data-action="${ItemAction.Play}" title="${globalize.translate('Play')}"><span class="material-icons cardOverlayButtonIcon play_arrow" aria-hidden="true"></span></button>`;
-        }
-
-        if (options.overlayMoreButton) {
-            overlayButtons += `<button is="paper-icon-button-light" class="${btnCssClass}" data-action="${ItemAction.Menu}" title="${globalize.translate('ButtonMore')}"><span class="material-icons cardOverlayButtonIcon more_vert" aria-hidden="true"></span></button>`;
-        }
-    }
-
-    // cardBox can be it's own separate element if an outer footer is ever needed
-    let cardImageContainerOpen;
-    let cardImageContainerClose = '';
-    let cardBoxClose = '';
-    let cardScalableClose = '';
-
-    const cardContentClass = 'cardContent';
-
-    let blurhashAttrib = '';
-    if (blurhash && blurhash.length > 0) {
-        blurhashAttrib = 'data-blurhash="' + blurhash + '"';
-    }
-
-    if (layoutManager.tv) {
-        // Don't use the IMG tag with safari because it puts a white border around it
-        cardImageContainerOpen = imgUrl ? ('<div class="' + cardImageContainerClasses + ' ' + cardContentClass + ' lazy" data-src="' + imgUrl + '" ' + blurhashAttrib + '>') : ('<div class="' + cardImageContainerClasses + ' ' + cardContentClass + '">');
-
-        cardImageContainerClose = '</div>';
-    } else {
-        const cardImageContainerAriaLabelAttribute = ` aria-label="${escapeHtml(item.Name)}" role="img"`;
-
-        const url = appRouter.getRouteUrl(item);
-        // Don't use the IMG tag with safari because it puts a white border around it
-        cardImageContainerOpen = imgUrl ? ('<a href="' + url + '" data-action="' + action + '" class="' + cardImageContainerClasses + ' ' + cardContentClass + ' itemAction lazy" data-src="' + imgUrl + '" ' + blurhashAttrib + cardImageContainerAriaLabelAttribute + '>') : ('<a href="' + url + '" data-action="' + action + '" class="' + cardImageContainerClasses + ' ' + cardContentClass + ' itemAction"' + cardImageContainerAriaLabelAttribute + '>');
-
-        cardImageContainerClose = '</a>';
-    }
-
-    const cardScalableClass = 'cardScalable';
+    const cardScalableClass = tileAction.infoButton && tileAction.href ? 'cardScalable cardScalable-withInfo' : 'cardScalable';
 
     let cardPadderIcon = '';
 
@@ -1041,8 +932,6 @@ function buildCard(index, item, apiClient, options) {
     }
 
     cardImageContainerOpen = `<div class="${cardBoxClass}"><div class="${cardScalableClass}"><div class="cardPadder cardPadder-${shape}">${cardPadderIcon}</div>${cardImageContainerOpen}`;
-    cardBoxClose = '</div>';
-    cardScalableClose = '</div>';
 
     if (options.disableIndicators !== true) {
         let indicatorsHtml = '';
@@ -1079,8 +968,6 @@ function buildCard(index, item, apiClient, options) {
         cardImageContainerOpen += getDefaultText(item, options);
     }
 
-    const tagName = layoutManager.tv && !overlayButtons ? 'button' : 'div';
-
     const nameWithPrefix = (item.SortName || item.Name || '');
     let prefix = nameWithPrefix.substring(0, Math.min(3, nameWithPrefix.length));
 
@@ -1096,15 +983,7 @@ function buildCard(index, item, apiClient, options) {
         timerAttributes += ' data-seriestimerid="' + item.SeriesTimerId + '"';
     }
 
-    let actionAttribute;
-    let ariaLabelAttribute = '';
-
-    if (tagName === 'button') {
-        actionAttribute = ' data-action="' + action + '"';
-        ariaLabelAttribute = ` aria-label="${escapeHtml(item.Name)}"`;
-    } else {
-        actionAttribute = '';
-    }
+    const tabIndexAttribute = layoutManager.tv ? ' tabindex="-1"' : '';
 
     const className = resolveCardCssClasses({
         shape: shape,
@@ -1115,7 +994,7 @@ function buildCard(index, item, apiClient, options) {
         isDesktop: layoutManager.desktop,
         showChildCountIndicator: options.showChildCountIndicator,
         childCount: item.ChildCount,
-        tagName: tagName,
+        tagName: 'div',
         itemType: item.Type
     });
 
@@ -1131,53 +1010,68 @@ function buildCard(index, item, apiClient, options) {
     const startDate = item.StartDate ? (' data-startdate="' + item.StartDate.toString() + '"') : '';
     const endDate = item.EndDate ? (' data-enddate="' + item.EndDate.toString() + '"') : '';
 
-    let additionalCardContent = '';
+    return `<div data-index="${index}"${timerAttributes} data-action="${action}" data-isfolder="${item.IsFolder || false}" data-serverid="${item.ServerId || options.serverId}" data-id="${item.Id || item.ItemId}" data-type="${item.Type}"${mediaTypeData}${collectionTypeData}${channelIdData}${pathData}${positionTicksData}${collectionIdData}${playlistIdData}${contextData}${parentIdData}${startDate}${endDate} data-prefix="${escapeHtml(prefix)}" class="${className} itemAction"${tabIndexAttribute}>`
+        + cardImageContainerOpen + innerCardFooter + cardImageContainerClose
+        + overlayButtons + '</div>' + outerCardFooter + '</div></div>';
+}
 
-    if (layoutManager.desktop && !options.disableHoverMenu) {
-        additionalCardContent += getHoverMenuHtml(item, action);
-    }
+function getCardPlayTitle(action) {
+    return globalize.translate(action === ItemAction.Resume ? 'ButtonResume' : 'Play');
+}
 
-    return '<' + tagName + ' data-index="' + index + '"' + timerAttributes + actionAttribute + ' data-isfolder="' + (item.IsFolder || false) + '" data-serverid="' + (item.ServerId || options.serverId) + '" data-id="' + (item.Id || item.ItemId) + '" data-type="' + item.Type + '"' + mediaTypeData + collectionTypeData + channelIdData + pathData + positionTicksData + collectionIdData + playlistIdData + contextData + parentIdData + startDate + endDate + ' data-prefix="' + escapeHtml(prefix) + '" class="' + className + '"' + ariaLabelAttribute + '>' + cardImageContainerOpen + innerCardFooter + cardImageContainerClose + overlayButtons + additionalCardContent + cardScalableClose + outerCardFooter + cardBoxClose + '</' + tagName + '>';
+function getCardProgressHtml(item, showEmpty) {
+    return indicators.getProgressBarHtml(item) || (showEmpty ? indicators.getProgressHtml(0) : '');
 }
 
 /**
- * Generates HTML markup for the card overlay.
- * @param {object} item - Item used to generate the card overlay.
- * @param {string} action - Action assigned to the overlay.
- * @returns {string} HTML markup of the card overlay.
+ * Renders the secondary controls alongside a card's primary target.
+ * @param {object} item - The card's item.
+ * @param {object} tileAction - The resolved playback and details actions.
+ * @param {object} options - Card rendering options.
+ * @returns {string} The overlay markup.
  */
-function getHoverMenuHtml(item, action) {
-    let html = '';
+function getCardOverlayButtons(item, tileAction, options) {
+    let html = '<div class="cardOverlayContainer">';
 
-    html += '<div class="cardOverlayContainer itemAction" data-action="' + action + '">';
-
-    const btnCssClass = 'cardOverlayButton cardOverlayButton-hover itemAction paper-icon-button-light';
-
-    if (playbackManager.canPlay(item)) {
-        html += `<button is="paper-icon-button-light" class="${btnCssClass} cardOverlayFab-primary" data-action="${ItemAction.Resume}" title="${globalize.translate('Play')}"><span class="material-icons cardOverlayButtonIcon cardOverlayButtonIcon-hover play_arrow" aria-hidden="true"></span></button>`;
+    if (tileAction.playButton) {
+        html += `<button is="paper-icon-button-light" type="button" class="cardOverlayButton cardOverlayButton-hover cardOverlayFab-primary itemAction" data-action="${tileAction.playButton}" title="${getCardPlayTitle(tileAction.playButton)}"><span class="material-icons cardOverlayButtonIcon cardOverlayButtonIcon-hover play_arrow" aria-hidden="true"></span></button>`;
     }
 
-    html += '<div class="cardOverlayButton-br flex">';
+    if (tileAction.infoButton && tileAction.href) {
+        html += `<a class="cardOverlayButton cardOverlayButton-info itemAction" data-action="${ItemAction.Link}" href="${escapeHtml(tileAction.href)}" title="${globalize.translate('Details')}"><span class="material-icons cardOverlayButtonIcon info" aria-hidden="true"></span></a>`;
+    }
 
+    if (!options.disableHoverMenu) {
+        html += getHoverMenuHtml(item, item.ServerId || options.serverId);
+    }
+
+    return html + '</div>';
+}
+
+function getHoverMenuHtml(item, serverId) {
+    let html = '<div class="cardOverlayButton-br flex">';
+    const btnCssClass = 'cardOverlayButton cardOverlayButton-hover itemAction paper-icon-button-light';
+    const desktopBtnCssClass = btnCssClass + ' cardOverlayButton-desktop';
     const userData = item.UserData || {};
+
+    if (item.Type === BaseItemKind.Movie || item.Type === BaseItemKind.Series) {
+        html += `<button is="emby-watchlistbutton" type="button" data-action="${ItemAction.None}" class="${desktopBtnCssClass}" data-itemid="${item.Id || item.ItemId}" data-serverid="${serverId}" title="${globalize.translate('Watchlist')}"><span class="material-icons cardOverlayButtonIcon cardOverlayButtonIcon-hover bookmark" aria-hidden="true"></span></button>`;
+    }
 
     if (itemHelper.canMarkPlayed(item)) {
         loadDynamicModule(() => import('../../elements/emby-playstatebutton/emby-playstatebutton'), '../../elements/emby-playstatebutton/emby-playstatebutton');
-        html += `<button is="emby-playstatebutton" type="button" data-action="${ItemAction.None}" class="${btnCssClass}" data-id="${item.Id}" data-serverid="${item.ServerId}" data-itemtype="${item.Type}" data-played="${userData.Played}"><span class="material-icons cardOverlayButtonIcon cardOverlayButtonIcon-hover check" aria-hidden="true"></span></button>`;
+        html += `<button is="emby-playstatebutton" type="button" data-action="${ItemAction.None}" class="${desktopBtnCssClass}" data-id="${item.Id}" data-serverid="${serverId}" data-itemtype="${item.Type}" data-played="${userData.Played}"><span class="material-icons cardOverlayButtonIcon cardOverlayButtonIcon-hover check" aria-hidden="true"></span></button>`;
     }
 
     if (itemHelper.canRate(item)) {
         const likes = userData.Likes == null ? '' : userData.Likes;
 
         loadDynamicModule(() => import('../../elements/emby-ratingbutton/emby-ratingbutton'), '../../elements/emby-ratingbutton/emby-ratingbutton');
-        html += `<button is="emby-ratingbutton" type="button" data-action="${ItemAction.None}" class="${btnCssClass}" data-id="${item.Id}" data-serverid="${item.ServerId}" data-itemtype="${item.Type}" data-likes="${likes}" data-isfavorite="${userData.IsFavorite}"><span class="material-icons cardOverlayButtonIcon cardOverlayButtonIcon-hover favorite" aria-hidden="true"></span></button>`;
+        html += `<button is="emby-ratingbutton" type="button" data-action="${ItemAction.None}" class="${desktopBtnCssClass}" data-id="${item.Id}" data-serverid="${serverId}" data-itemtype="${item.Type}" data-likes="${likes}" data-isfavorite="${userData.IsFavorite}"><span class="material-icons cardOverlayButtonIcon cardOverlayButtonIcon-hover favorite" aria-hidden="true"></span></button>`;
     }
 
-    html += `<button is="paper-icon-button-light" class="${btnCssClass}" data-action="${ItemAction.Menu}" title="${globalize.translate('ButtonMore')}"><span class="material-icons cardOverlayButtonIcon cardOverlayButtonIcon-hover more_vert" aria-hidden="true"></span></button>`;
-    html += '</div>';
-    html += '</div>';
-
-    return html;
+    html += `<button is="paper-icon-button-light" type="button" class="${btnCssClass}" data-action="${ItemAction.Menu}" title="${globalize.translate('ButtonMore')}"><span class="material-icons cardOverlayButtonIcon more_vert" aria-hidden="true"></span></button>`;
+    return html + '</div>';
 }
 
 /**
@@ -1278,7 +1172,6 @@ function updateUserData(card, userData) {
     let indicatorsElem = null;
     let playedIndicator = null;
     let countIndicator = null;
-    let itemProgressBar = null;
 
     if (userData.Played) {
         playedIndicator = card.querySelector('.playedIndicator');
@@ -1313,36 +1206,42 @@ function updateUserData(card, userData) {
         }
     }
 
-    const progressHtml = indicators.getProgressBarHtml({
+    const playButton = card.querySelector('.cardOverlayFab-primary');
+    const primaryAction = card.getAttribute('data-action');
+    const primaryPlays = primaryAction === ItemAction.Play || primaryAction === ItemAction.Resume;
+    card.setAttribute('data-positionticks', userData.PlaybackPositionTicks || 0);
+    if (playButton) {
+        const playAction = getTilePlayAction(userData);
+        playButton.setAttribute('data-action', playAction);
+        playButton.title = getCardPlayTitle(playAction);
+        if (primaryPlays) {
+            card.setAttribute('data-action', playAction);
+            card.querySelector('.cardImageContainer').setAttribute('data-action', playAction);
+        }
+    }
+
+    const progressHtml = getCardProgressHtml({
         Type: type,
         UserData: userData,
-        MediaType: 'Video'
-    });
+        MediaType: card.getAttribute('data-mediatype')
+    }, primaryPlays && !!card.querySelector('.cardOverlayButton-info'));
 
+    const itemProgressBar = card.querySelector('.itemProgressBar');
     if (progressHtml) {
-        itemProgressBar = card.querySelector('.itemProgressBar');
-
-        if (!itemProgressBar) {
-            itemProgressBar = document.createElement('div');
-            itemProgressBar.classList.add('itemProgressBar');
-
+        if (itemProgressBar) {
+            itemProgressBar.outerHTML = progressHtml;
+        } else {
             let innerCardFooter = card.querySelector('.innerCardFooter');
             if (!innerCardFooter) {
                 innerCardFooter = document.createElement('div');
-                innerCardFooter.classList.add('innerCardFooter');
+                innerCardFooter.classList.add('innerCardFooter', 'fullInnerCardFooter', 'innerCardFooterClear');
                 const cardImageContainer = card.querySelector('.cardImageContainer');
                 cardImageContainer.appendChild(innerCardFooter);
             }
-            innerCardFooter.appendChild(itemProgressBar);
+            innerCardFooter.insertAdjacentHTML('beforeend', progressHtml);
         }
-
-        card.setAttribute('data-positionticks', userData.PlaybackPositionTicks);
-        itemProgressBar.innerHTML = progressHtml;
     } else {
-        itemProgressBar = card.querySelector('.itemProgressBar');
-        if (itemProgressBar) {
-            itemProgressBar.parentNode.removeChild(itemProgressBar);
-        }
+        itemProgressBar?.remove();
     }
 }
 

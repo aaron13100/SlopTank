@@ -522,10 +522,12 @@ class ItemsView {
 
         function getItemsHtml(items) {
             const settings = self.getViewSettings();
+            const surface = params.type === 'nextup' ? 'nextUp' : 'grid';
 
             if (settings.imageType === 'list') {
                 return listView.getListViewHtml({
-                    items: items
+                    items: items,
+                    surface
                 });
             }
 
@@ -561,6 +563,7 @@ class ItemsView {
 
             let posterOptions = {
                 shape: shape,
+                surface,
                 showTitle: settings.showTitle,
                 showYear: settings.showTitle,
                 centerText: true,
@@ -568,8 +571,6 @@ class ItemsView {
                 preferThumb: preferThumb,
                 preferDisc: preferDisc,
                 preferLogo: preferLogo,
-                overlayPlayButton: false,
-                overlayMoreButton: true,
                 overlayText: !settings.showTitle,
                 defaultShape: defaultShape,
                 action: params.type === 'Audio' ? 'playallfromhere' : null

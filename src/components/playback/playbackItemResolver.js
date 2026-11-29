@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-09-24, 2026-11-03, 2026-11-15.
+// SlopTank modification notice: added or changed by SlopTank on 2026-09-24, 2026-11-03, 2026-11-15, 2026-11-29.
 
 /**
  * Owns turning a play/queue request into the ordered list of items to play:
@@ -324,7 +324,7 @@ export function createPlaybackItemResolver(context) {
                         continue;
                     }
                 }
-                if (!e.UserData.Played) {
+                if (!e.UserData?.Played) {
                     episodesResult.StartIndex = index;
                     break;
                 }
@@ -334,6 +334,12 @@ export function createPlaybackItemResolver(context) {
 
         // TODO: fix calling code to read episodesResult.StartIndex instead when set.
         options.startIndex = episodesResult.StartIndex;
+
+        // An explicit start position (including zero for Restart) takes precedence.
+        if (!options.shuffle && options.startPositionTicks == null) {
+            const episode = episodesResult.Items[options.startIndex];
+            options.startPositionTicks = firstItem.UserData?.PlaybackPositionTicks || episode?.UserData?.PlaybackPositionTicks || 0;
+        }
 
         episodesResult.TotalRecordCount = episodesResult.Items.length;
 

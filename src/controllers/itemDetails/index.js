@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-07-18, 2026-07-24, 2026-07-31, 2026-08-03, 2026-08-11, 2026-09-08, 2026-09-09, 2026-09-27, 2026-11-15.
+// SlopTank modification notice: added or changed by SlopTank on 2026-07-18, 2026-07-24, 2026-07-31, 2026-08-03, 2026-08-11, 2026-09-08, 2026-09-09, 2026-09-27, 2026-11-15, 2026-11-29.
 import { BaseItemKind } from '@jellyfin/sdk/lib/generated-client/models/base-item-kind';
 import { PersonKind } from '@jellyfin/sdk/lib/generated-client/models/person-kind';
 import { getLibraryApi } from '@jellyfin/sdk/lib/utils/api/library-api';
@@ -327,51 +327,48 @@ function renderSubtitleSelections(page, mediaSources) {
     }
 }
 
+function renderPrimaryPlayAction(page, item, resolvedEpisode) {
+    const button = page.querySelector('.btnPlay');
+    const label = getPrimaryPlayLabel(item, resolvedEpisode);
+    const progressItem = item.UserData?.PlaybackPositionTicks > 0 ? item : resolvedEpisode || item;
+    const canResume = progressItem.UserData?.PlaybackPositionTicks > 0;
+
+    button.title = label;
+    button.querySelector('.detailPrimaryPlayLabel').textContent = label;
+    button.dataset.action = canResume ? ItemAction.Resume : ItemAction.Play;
+
+    const progress = page.querySelector('.detailPrimaryProgress');
+    progress.value = progressItem.RunTimeTicks
+        ? 100 * (progressItem.UserData?.PlaybackPositionTicks || 0) / progressItem.RunTimeTicks
+        : progressItem.UserData?.PlayedPercentage || 0;
+    progress.classList.toggle('hide', !canResume);
+    hideAll(page, 'btnRestart', canResume);
+}
+
 function reloadPlayButtons(page, item) {
-    let canPlay = false;
-
-    if (item.Type == 'Program') {
+    const isProgram = item.Type === BaseItemKind.Program;
+    let canPlay;
+    if (isProgram) {
         const now = new Date();
-
-        if (now >= datetime.parseISO8601Date(item.StartDate, true) && now < datetime.parseISO8601Date(item.EndDate, true)) {
-            hideAll(page, 'btnPlay', true);
-            canPlay = true;
-        } else {
-            hideAll(page, 'btnPlay');
-        }
-
-        hideAll(page, 'btnReplay');
-        hideAll(page, 'btnInstantMix');
-        hideAll(page, 'btnShuffle');
-    } else if (playbackManager.canPlay(item)) {
-        hideAll(page, 'btnPlay', true);
-        const enableInstantMix = ['Audio', 'MusicAlbum', 'MusicGenre', 'MusicArtist'].indexOf(item.Type) !== -1;
-        hideAll(page, 'btnInstantMix', enableInstantMix);
-        const enableShuffle = item.IsFolder || ['MusicAlbum', 'MusicGenre', 'MusicArtist'].indexOf(item.Type) !== -1;
-        hideAll(page, 'btnShuffle', enableShuffle);
-        canPlay = true;
-
-        const isResumable = item.UserData && item.UserData.PlaybackPositionTicks > 0;
-        hideAll(page, 'btnReplay', isResumable);
-
-        for (const btnPlay of page.querySelectorAll('.btnPlay')) {
-            if (isResumable) {
-                btnPlay.title = globalize.translate('ButtonResume');
-            } else {
-                btnPlay.title = globalize.translate('Play');
-            }
-        }
+        canPlay = now >= datetime.parseISO8601Date(item.StartDate, true) && now < datetime.parseISO8601Date(item.EndDate, true);
     } else {
-        hideAll(page, 'btnPlay');
-        hideAll(page, 'btnReplay');
-        hideAll(page, 'btnInstantMix');
-        hideAll(page, 'btnShuffle');
+        canPlay = playbackManager.canPlay(item);
     }
 
+    const mixTypes = ['Audio', 'MusicAlbum', 'MusicGenre', 'MusicArtist'];
+    const shuffleTypes = ['MusicAlbum', 'MusicGenre', 'MusicArtist'];
+    hideAll(page, 'btnPlay', canPlay);
+    hideAll(page, 'detailPlaybackActions', canPlay);
+    hideAll(page, 'btnInstantMix', canPlay && !isProgram && mixTypes.includes(item.Type));
+    hideAll(page, 'btnShuffle', canPlay && !isProgram && (item.IsFolder || shuffleTypes.includes(item.Type)));
+
+    renderPrimaryPlayAction(page, item);
     return canPlay;
 }
 
 function reloadUserDataButtons(page, item) {
+    page.querySelector('.btnWatchlist').setItem(item);
+
     let i;
     let length;
     const btnPlaystates = page.querySelectorAll('.btnPlaystate');
@@ -806,12 +803,12 @@ function renderNextUp(page, item, user) {
 
         const html = cardBuilder.getCardsHtml({
             items: result.Items,
+            surface: 'nextUp',
             shape: 'overflowBackdrop',
             showTitle: true,
             displayAsSpecial: item.Type == 'Season' && item.IndexNumber,
             overlayText: false,
-            centerText: true,
-            overlayPlayButton: true
+            centerText: true
         });
         const itemsContainer = section.querySelector('.nextUpItems');
         itemsContainer.innerHTML = html;
@@ -1152,50 +1149,45 @@ function renderLyricsContainer(view, item, apiClient) {
     }
 }
 
+function getEpisodeRowsHtml(items) {
+    return listView.getListViewHtml({
+        items,
+        surface: 'episodeRow',
+        enableOverview: true,
+        imageSize: 'large',
+        enableSideMediaInfo: false,
+        highlight: false,
+        includeParentInfoInTitle: false
+    });
+}
+
 function renderMoreFromSeason(view, item, apiClient) {
     const section = view.querySelector('.moreFromSeasonSection');
+    if (!section) {
+        return;
+    }
 
-    if (section) {
-        if (item.Type !== 'Episode' || !item.SeasonId || !item.SeriesId) {
+    if (item.Type !== 'Episode' || !item.SeasonId || !item.SeriesId) {
+        section.classList.add('hide');
+        return;
+    }
+
+    apiClient.getEpisodes(item.SeriesId, {
+        SeasonId: item.SeasonId,
+        UserId: apiClient.getCurrentUserId(),
+        Fields: 'ItemCounts,PrimaryImageAspectRatio,CanDelete,MediaSourceCount,Overview'
+    }).then(function (result) {
+        if (result.Items.length < 2) {
             section.classList.add('hide');
             return;
         }
 
-        const userId = apiClient.getCurrentUserId();
-        apiClient.getEpisodes(item.SeriesId, {
-            SeasonId: item.SeasonId,
-            UserId: userId,
-            Fields: 'ItemCounts,PrimaryImageAspectRatio,CanDelete,MediaSourceCount'
-        }).then(function (result) {
-            if (result.Items.length < 2) {
-                section.classList.add('hide');
-                return;
-            }
-
-            section.classList.remove('hide');
-            section.querySelector('h2').innerText = globalize.translate('MoreFromValue', item.SeasonName);
-            const itemsContainer = section.querySelector('.itemsContainer');
-            cardBuilder.buildCards(result.Items, {
-                parentContainer: section,
-                itemsContainer: itemsContainer,
-                shape: 'autooverflow',
-                sectionTitleTagName: 'h2',
-                scalable: true,
-                showTitle: true,
-                overlayText: false,
-                centerText: true,
-                includeParentInfoInTitle: false,
-                allowBottomPadding: false
-            });
-            const card = itemsContainer.querySelector('.card[data-id="' + item.Id + '"]');
-
-            if (card) {
-                setTimeout(function () {
-                    section.querySelector('.emby-scroller').toStart(card.previousSibling || card, true);
-                }, 100);
-            }
-        });
-    }
+        section.classList.remove('hide');
+        section.querySelector('h2').innerText = globalize.translate('MoreFromValue', item.SeasonName);
+        const itemsContainer = section.querySelector('.itemsContainer');
+        itemsContainer.innerHTML = getEpisodeRowsHtml(result.Items);
+        imageLoader.lazyChildren(itemsContainer);
+    });
 }
 
 function renderMoreFromArtist(view, item, apiClient) {
@@ -1379,51 +1371,16 @@ function renderChildren(page, item) {
             scrollX = enableScrollX();
             html = cardBuilder.getCardsHtml({
                 items: result.Items,
+                surface: 'detailsChildren',
                 shape: 'overflowPortrait',
                 showTitle: true,
                 centerText: true,
                 lazy: true,
-                overlayPlayButton: true,
                 allowBottomPadding: !scrollX
             });
-        } else if (item.Type == 'Season' || item.Type == 'Episode') {
-            if (item.Type !== 'Episode') {
-                isList = true;
-            }
-            scrollX = item.Type == 'Episode';
-            if (result.Items.length < 2 && item.Type === 'Episode') {
-                return;
-            }
-
-            if (item.Type === 'Episode') {
-                html = cardBuilder.getCardsHtml({
-                    items: result.Items,
-                    shape: 'overflowBackdrop',
-                    showTitle: true,
-                    displayAsSpecial: item.Type == 'Season' && item.IndexNumber,
-                    playFromHere: true,
-                    overlayText: true,
-                    lazy: true,
-                    showDetailsMenu: true,
-                    overlayPlayButton: true,
-                    allowBottomPadding: !scrollX,
-                    includeParentInfoInTitle: false
-                });
-            } else if (item.Type === 'Season') {
-                html = listView.getListViewHtml({
-                    items: result.Items,
-                    showIndexNumber: false,
-                    enableOverview: true,
-                    enablePlayedButton: !layoutManager.mobile,
-                    infoButton: !layoutManager.mobile,
-                    imageSize: 'large',
-                    enableSideMediaInfo: false,
-                    highlight: false,
-                    action: !layoutManager.desktop ? 'link' : 'none',
-                    imagePlayButton: true,
-                    includeParentInfoInTitle: false
-                });
-            }
+        } else if (item.Type == 'Season') {
+            isList = true;
+            html = getEpisodeRowsHtml(result.Items);
         }
 
         if (item.Type !== 'BoxSet') {
@@ -1883,6 +1840,30 @@ function onTrackSelectionsSubmit(e) {
 
 window.ItemDetailPage = new ItemDetailPage();
 
+function isSeriesOrSeason(item) {
+    return item.Type === BaseItemKind.Series || item.Type === BaseItemKind.Season;
+}
+
+/** Localize the primary action for the item and the episode selected for a series or season. */
+export function getPrimaryPlayLabel(item, resolvedEpisode) {
+    if (item.UserData?.PlaybackPositionTicks > 0) {
+        return globalize.translate('ButtonResume');
+    }
+
+    if (!isSeriesOrSeason(item) || !resolvedEpisode) {
+        return globalize.translate('Play');
+    }
+
+    const resume = resolvedEpisode?.UserData?.PlaybackPositionTicks > 0;
+    const season = resolvedEpisode?.ParentIndexNumber ?? (item.Type === BaseItemKind.Season ? item.IndexNumber : undefined);
+    const episode = resolvedEpisode?.IndexNumber;
+    if (season != null && episode != null) {
+        return globalize.translate(resume ? 'ResumeEpisode' : 'PlayEpisode', season, episode);
+    }
+
+    return globalize.translate(resume ? 'ButtonResume' : 'Play');
+}
+
 export default function (view, params) {
     function getApiClient() {
         return params.serverId ? ServerConnections.getApiClient(params.serverId) : ApiClient;
@@ -1916,6 +1897,7 @@ export default function (view, params) {
             }
 
             reloadFromItem(instance, page, pageParams, item, user);
+            resolvePrimaryEpisode(item);
             void canonicalizeLegacyGuidRoute({
                 api: toApi(apiClient),
                 item,
@@ -1960,7 +1942,24 @@ export default function (view, params) {
         playbackManager.playTrailers(currentItem);
     }
 
-    function playCurrentItem(button, mode) {
+    function resolvePrimaryEpisode(item) {
+        if (!isSeriesOrSeason(item)) {
+            return;
+        }
+
+        const options = {};
+        const resolution = playbackManager.translateItemsForPlayback([item], options);
+        primaryEpisodeResolution = resolution;
+        resolution.then(episodes => {
+            if (currentItem === item && primaryEpisodeResolution === resolution) {
+                renderPrimaryPlayAction(view, item, episodes[options.startIndex || 0]);
+            }
+        }, error => {
+            console.warn('[itemDetails] Could not resolve the primary episode for', item.Id, error);
+        });
+    }
+
+    function playCurrentItem(restart) {
         const item = currentItem;
 
         if (item.Type === 'Program') {
@@ -1973,19 +1972,12 @@ export default function (view, params) {
             return;
         }
 
-        playItem(item, item.UserData && mode === ItemAction.Resume ? item.UserData.PlaybackPositionTicks : 0);
+        const position = isSeriesOrSeason(item) ? undefined : item.UserData?.PlaybackPositionTicks || 0;
+        playItem(item, restart ? 0 : position);
     }
 
     function onPlayClick() {
-        let actionElem = this;
-        let action = actionElem.getAttribute('data-action');
-
-        if (!action) {
-            actionElem = actionElem.querySelector('[data-action]') || actionElem;
-            action = actionElem.getAttribute('data-action');
-        }
-
-        playCurrentItem(actionElem, action);
+        playCurrentItem(this.classList.contains('btnRestart'));
     }
 
     function onInstantMixClick() {
@@ -2078,19 +2070,21 @@ export default function (view, params) {
             if (userData) {
                 currentItem.UserData = userData;
                 reloadPlayButtons(view, currentItem);
+                resolvePrimaryEpisode(currentItem);
                 autoFocus(view);
             }
         }
     }
 
     let currentItem;
+    let primaryEpisodeResolution;
     const self = this;
 
     function init() {
         const apiClient = getApiClient();
 
         bindAll(view, '.btnPlay', 'click', onPlayClick);
-        bindAll(view, '.btnReplay', 'click', onPlayClick);
+        bindAll(view, '.btnRestart', 'click', onPlayClick);
         bindAll(view, '.btnInstantMix', 'click', onInstantMixClick);
         bindAll(view, '.btnShuffle', 'click', onShuffleClick);
         bindAll(view, '.btnPlayTrailer', 'click', onPlayTrailerClick);
@@ -2118,6 +2112,17 @@ export default function (view, params) {
                     libraryMenu.setTitle('');
                     renderTrackSelections(page, self, currentItem, true);
                     renderBackdrop(page, currentItem);
+                    const item = currentItem;
+                    getPromise(apiClient, params).then(refreshedItem => {
+                        if (currentItem === item) {
+                            item.UserData = refreshedItem.UserData;
+                            reloadPlayButtons(view, item);
+                            resolvePrimaryEpisode(item);
+                            view.querySelector('.btnWatchlist').setItem(item);
+                        }
+                    }, error => {
+                        console.warn('[itemDetails] Could not refresh playback state for', item.Id, error);
+                    });
                 }
             } else {
                 reload(self, page, params);

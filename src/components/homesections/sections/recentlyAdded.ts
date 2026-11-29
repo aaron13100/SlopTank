@@ -66,6 +66,7 @@ function getLatestItemsHtmlFn(
 
         return cardBuilder.getCardsHtml({
             items: items,
+            surface: 'grid',
             shape: shape,
             preferThumb: viewType !== 'movies' && viewType !== 'tvshows' && itemType !== 'Channel' && viewType !== 'music' ? 'auto' : null,
             showUnplayedIndicator: false,
@@ -73,7 +74,6 @@ function getLatestItemsHtmlFn(
             context: 'home',
             overlayText: false,
             centerText: !cardLayout,
-            overlayPlayButton: viewType !== 'photos',
             allowBottomPadding: !enableOverflow && !cardLayout,
             cardLayout: cardLayout,
             showTitle: viewType !== 'photos',

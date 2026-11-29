@@ -143,6 +143,7 @@ const ItemsView: FC<ItemsViewProps> = ({
 
         const cardOptions: CardOptions = {
             shape: shape,
+            surface: 'grid',
             showTitle: libraryViewSettings.ShowTitle,
             showYear: libraryViewSettings.ShowYear,
             cardLayout: libraryViewSettings.CardLayout,
@@ -163,11 +164,9 @@ const ItemsView: FC<ItemsViewProps> = ({
             || viewType === LibraryTab.Episodes
         ) {
             cardOptions.showParentTitle = libraryViewSettings.ShowTitle;
-            cardOptions.overlayPlayButton = true;
         } else if (viewType === LibraryTab.Artists) {
             cardOptions.lines = 1;
             cardOptions.showYear = false;
-            cardOptions.overlayPlayButton = true;
         } else if (viewType === LibraryTab.Channels) {
             cardOptions.shape = CardShape.Square;
             cardOptions.showDetailsMenu = true;
@@ -177,12 +176,7 @@ const ItemsView: FC<ItemsViewProps> = ({
             cardOptions.shape = CardShape.Backdrop;
             cardOptions.showSeriesTimerTime = true;
             cardOptions.showSeriesTimerChannel = true;
-            cardOptions.overlayMoreButton = true;
             cardOptions.lines = 3;
-        } else if (viewType === LibraryTab.Movies) {
-            cardOptions.overlayPlayButton = true;
-        } else if (viewType === LibraryTab.Series || viewType === LibraryTab.Networks) {
-            cardOptions.overlayMoreButton = true;
         }
 
         return cardOptions;

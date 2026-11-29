@@ -48,6 +48,7 @@ function getItemsToResumeHtmlFn(
         const cardLayout = false;
         return cardBuilder.getCardsHtml({
             items: items,
+            surface: 'continueWatching',
             preferThumb: true,
             inheritThumb: !useEpisodeImages,
             shape: (mediaType === 'Book') ?
@@ -58,7 +59,6 @@ function getItemsToResumeHtmlFn(
             showParentTitle: true,
             lazy: true,
             showDetailsMenu: true,
-            overlayPlayButton: true,
             context: 'home',
             centerText: !cardLayout,
             allowBottomPadding: false,

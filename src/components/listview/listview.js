@@ -1,4 +1,4 @@
-
+// SlopTank modification notice: added or changed by SlopTank on 2026-11-29.
 /**
  * Module for display list view.
  * @module components/listview/listview
@@ -11,10 +11,12 @@ import markdownIt from 'markdown-it';
 import { ItemAction } from 'constants/itemAction';
 
 import { getDefaultBackgroundClass } from '../cardbuilder/cardBuilderUtils';
+import { resolveTileAction } from '../cardbuilder/tileAction';
 import itemHelper from '../itemHelper';
 import mediaInfo from '../mediainfo/mediainfo';
 import indicators from '../indicators/indicators';
 import layoutManager from '../layoutManager';
+import { playbackManager } from '../playback/playbackmanager';
 import globalize from '../../lib/globalize';
 import { ServerConnections } from 'lib/jellyfin-apiclient';
 import datetime from '../../scripts/datetime';
@@ -179,13 +181,10 @@ export function getListViewHtml(options) {
     const items = options.items;
 
     let groupTitle = '';
-    const action = options.action || ItemAction.Link;
 
     const isLargeStyle = options.imageSize === 'large';
     const enableOverview = options.enableOverview;
 
-    const clickEntireItem = layoutManager.tv;
-    const outerTagName = clickEntireItem ? 'button' : 'div';
     const enableSideMediaInfo = options.enableSideMediaInfo != null ? options.enableSideMediaInfo : true;
 
     let outerHtml = '';
@@ -194,6 +193,16 @@ export function getListViewHtml(options) {
 
     for (let i = 0, length = items.length; i < length; i++) {
         const item = items[i];
+        const tileAction = resolveTileAction(item, {
+            surface: options.surface || 'grid',
+            isPlayable: playbackManager.canPlay(item),
+            routeOptions: { context: options.context, parentId: options.parentId }
+        });
+        const action = options.action || (tileAction.primary === 'details' ? ItemAction.Link : tileAction.primary);
+        const href = action === ItemAction.Link ? tileAction.href : null;
+        const clickEntireItem = layoutManager.tv && !href && !tileAction.infoButton;
+        const outerTagName = clickEntireItem ? 'button' : 'div';
+        const imagePlayAction = (tileAction.infoButton || options.imagePlayButton) && tileAction.playButton;
 
         let html = '';
 
@@ -219,14 +228,14 @@ export function getListViewHtml(options) {
             }
         }
 
-        let cssClass = 'listItem';
+        let cssClass = 'listItem itemAction';
 
         if (options.border || (options.highlight !== false && !layoutManager.tv)) {
             cssClass += ' listItem-border';
         }
 
         if (clickEntireItem) {
-            cssClass += ' itemAction listItem-button';
+            cssClass += ' listItem-button';
         }
 
         if (layoutManager.tv) {
@@ -255,12 +264,16 @@ export function getListViewHtml(options) {
 
         html += `<${outerTagName} class="${cssClass}"${playlistItemId} data-action="${action}" data-isfolder="${item.IsFolder}" data-id="${item.Id}" data-serverid="${item.ServerId}" data-type="${item.Type}"${mediaTypeData}${collectionTypeData}${channelIdData}${positionTicksData}${collectionIdData}${playlistIdData}>`;
 
+        if (href) {
+            html += `<a class="listItemLink itemAction" data-action="${ItemAction.Link}" href="${escapeHtml(href)}" aria-label="${escapeHtml(item.Name)}"></a>`;
+        }
+
         if (enableContentWrapper) {
             html += '<div class="listItem-content">';
         }
 
         if (!clickEntireItem && options.dragHandle) {
-            html += '<span class="listViewDragHandle material-icons listItemIcon listItemIcon-transparent drag_handle" aria-hidden="true"></span>';
+            html += `<span class="listViewDragHandle material-icons listItemIcon listItemIcon-transparent drag_handle itemAction" data-action="${ItemAction.None}" aria-hidden="true"></span>`;
         }
 
         if (options.image !== false) {
@@ -275,16 +288,12 @@ export function getListViewHtml(options) {
                 imageClass += ' listItemImage-large-tv';
             }
 
-            const playOnImageClick = options.imagePlayButton && !layoutManager.tv;
-
-            if (!clickEntireItem) {
-                imageClass += ' itemAction';
+            if (imagePlayAction && !clickEntireItem) {
+                imageClass += ' listItemImage-withPlay';
             }
 
-            const imageAction = playOnImageClick ? ItemAction.Link : action;
-
             if (imgUrl) {
-                html += '<div data-action="' + imageAction + '" class="' + imageClass + ' lazy" data-src="' + imgUrl + '" item-icon>';
+                html += '<div class="' + imageClass + ' lazy" data-src="' + imgUrl + '" item-icon>';
             } else {
                 html += '<div class="' + imageClass + ' cardImageContainer ' + getDefaultBackgroundClass(item.Name) + '">' + cardBuilder.getDefaultText(item, options);
             }
@@ -301,8 +310,9 @@ export function getListViewHtml(options) {
                 html += `<div class="indicators listItemIndicators">${indicatorsHtml}</div>`;
             }
 
-            if (playOnImageClick) {
-                html += `<button is="paper-icon-button-light" class="listItemImageButton itemAction" data-action="${ItemAction.Resume}" title="${globalize.translate('Play')}"><span class="material-icons listItemImageButton-icon play_arrow" aria-hidden="true"></span></button>`;
+            if (imagePlayAction && !clickEntireItem) {
+                const title = globalize.translate(imagePlayAction === ItemAction.Resume ? 'ButtonResume' : 'Play');
+                html += `<button is="paper-icon-button-light" type="button" class="listItemImageButton itemAction" data-action="${imagePlayAction}" title="${title}"><span class="material-icons listItemImageButton-icon play_arrow" aria-hidden="true"></span></button>`;
             }
 
             const progressHtml = indicators.getProgressBarHtml(item, {
@@ -395,9 +405,6 @@ export function getListViewHtml(options) {
         }
 
         cssClass = 'listItemBody';
-        if (!clickEntireItem) {
-            cssClass += ' itemAction';
-        }
 
         if (options.image === false) {
             cssClass += ' listItemBody-noleftpadding';
@@ -456,10 +463,6 @@ export function getListViewHtml(options) {
                 html += `<button is="paper-icon-button-light" class="listItemButton itemAction" data-action="${ItemAction.AddToPlaylist}" title="${globalize.translate('AddToPlaylist')}"><span class="material-icons playlist_add" aria-hidden="true"></span></button>`;
             }
 
-            if (options.infoButton) {
-                html += `<button is="paper-icon-button-light" class="listItemButton itemAction" data-action="${ItemAction.Link}" title="${globalize.translate('ButtonInfo')}"><span class="material-icons info_outline" aria-hidden="true"></span></button>`;
-            }
-
             if (options.rightButtons) {
                 html += getRightButtonsHtml(options);
             }
@@ -469,16 +472,20 @@ export function getListViewHtml(options) {
                 const likes = userData.Likes == null ? '' : userData.Likes;
 
                 if (itemHelper.canMarkPlayed(item) && options.enablePlayedButton !== false) {
-                    html += '<button is="emby-playstatebutton" type="button" class="listItemButton paper-icon-button-light" data-id="' + item.Id + '" data-serverid="' + item.ServerId + '" data-itemtype="' + item.Type + '" data-played="' + (userData.Played) + '"><span class="material-icons check" aria-hidden="true"></span></button>';
+                    html += `<button is="emby-playstatebutton" type="button" class="listItemButton paper-icon-button-light itemAction" data-action="${ItemAction.None}" data-id="${item.Id}" data-serverid="${item.ServerId}" data-itemtype="${item.Type}" data-played="${userData.Played}"><span class="material-icons check" aria-hidden="true"></span></button>`;
                 }
 
                 if (itemHelper.canRate(item) && options.enableRatingButton !== false) {
-                    html += '<button is="emby-ratingbutton" type="button" class="listItemButton paper-icon-button-light" data-id="' + item.Id + '" data-serverid="' + item.ServerId + '" data-itemtype="' + item.Type + '" data-likes="' + likes + '" data-isfavorite="' + (userData.IsFavorite) + '"><span class="material-icons favorite" aria-hidden="true"></span></button>';
+                    html += `<button is="emby-ratingbutton" type="button" class="listItemButton paper-icon-button-light itemAction" data-action="${ItemAction.None}" data-id="${item.Id}" data-serverid="${item.ServerId}" data-itemtype="${item.Type}" data-likes="${likes}" data-isfavorite="${userData.IsFavorite}"><span class="material-icons favorite" aria-hidden="true"></span></button>`;
                 }
             }
 
             if (options.moreButton !== false) {
                 html += `<button is="paper-icon-button-light" class="listItemButton itemAction" data-action="${ItemAction.Menu}" title="${globalize.translate('ButtonMore')}"><span class="material-icons more_vert" aria-hidden="true"></span></button>`;
+            }
+
+            if ((tileAction.infoButton || options.infoButton) && tileAction.href) {
+                html += `<a class="listItemButton paper-icon-button-light listItemInfo itemAction" data-action="${ItemAction.Link}" href="${escapeHtml(tileAction.href)}" title="${globalize.translate('Details')}"><span class="material-icons info" aria-hidden="true"></span></a>`;
             }
         }
         html += '</div>';

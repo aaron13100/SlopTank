@@ -1,4 +1,4 @@
-<!-- SlopTank modification notice: added or changed by SlopTank on 2026-10-06, 2026-11-15. -->
+<!-- SlopTank modification notice: added or changed by SlopTank on 2026-10-06, 2026-11-15, 2026-11-29. -->
 <div id="itemDetailPage" data-role="page" class="page libraryPage itemDetailPage noSecondaryNavPage selfBackdropPage" data-backbutton="true">
     <div id="itemBackdrop" class="itemBackdrop"></div>
 
@@ -17,82 +17,92 @@
                 </div>
 
                 <div class="mainDetailButtons focuscontainer-x">
-                    <button is="emby-button" type="button" class="button-flat btnPlay hide detailButton" title="${ButtonResume}" data-action="resume">
-                        <div class="detailButton-content">
-                            <span class="material-icons detailButton-icon play_arrow" aria-hidden="true"></span>
+                    <div class="detailPlaybackActions">
+                        <div class="detailPrimaryAction">
+                            <button is="emby-button" type="button" class="raised button-submit btnPlay hide detailPrimaryPlay" title="${Play}" data-action="play">
+                                <span class="material-icons detailButton-icon play_arrow" aria-hidden="true"></span>
+                                <span class="detailPrimaryPlayLabel">${Play}</span>
+                            </button>
+                            <progress class="detailPrimaryProgress hide" value="0" max="100" aria-label="${ButtonResume}"></progress>
                         </div>
-                    </button>
-
-                    <button is="emby-button" type="button" class="button-flat btnReplay hide detailButton" title="${Play}" data-action="play">
-                        <div class="detailButton-content">
-                            <span class="material-icons detailButton-icon replay" aria-hidden="true"></span>
-                        </div>
-                    </button>
+                        <button is="emby-button" type="button" class="button-flat btnRestart hide" data-action="play">${Restart}</button>
+                    </div>
 
                     <button is="emby-button" type="button" class="button-flat btnDownload hide detailButton" title="${Download}">
                         <div class="detailButton-content">
                             <span class="material-icons detailButton-icon get_app" aria-hidden="true"></span>
                         </div>
+                        <span class="detailButton-text">${Download}</span>
                     </button>
 
                     <button is="emby-button" type="button" class="button-flat btnPlayTrailer hide detailButton" title="${ButtonTrailer}">
                         <div class="detailButton-content">
                             <span class="material-icons detailButton-icon theaters" aria-hidden="true"></span>
                         </div>
+                        <span class="detailButton-text">${ButtonTrailer}</span>
                     </button>
 
                     <button is="emby-button" type="button" class="button-flat btnInstantMix hide detailButton" title="${HeaderInstantMix}">
                         <div class="detailButton-content">
                             <span class="material-icons detailButton-icon explore" aria-hidden="true"></span>
                         </div>
+                        <span class="detailButton-text">${HeaderInstantMix}</span>
                     </button>
 
                     <button is="emby-button" type="button" class="button-flat btnShuffle hide detailButton" title="${Shuffle}">
                         <div class="detailButton-content">
                             <span class="material-icons detailButton-icon shuffle" aria-hidden="true"></span>
                         </div>
+                        <span class="detailButton-text">${Shuffle}</span>
                     </button>
 
                     <button is="emby-button" type="button" class="button-flat btnCancelSeriesTimer hide detailButton" title="${CancelSeries}">
                         <div class="detailButton-content">
                             <span class="material-icons detailButton-icon delete" aria-hidden="true"></span>
                         </div>
+                        <span class="detailButton-text">${CancelSeries}</span>
                     </button>
 
                     <button is="emby-button" type="button" class="button-flat btnCancelTimer hide detailButton" title="${StopRecording}">
                         <div class="detailButton-content">
                             <span class="material-icons detailButton-icon stop" aria-hidden="true"></span>
                         </div>
+                        <span class="detailButton-text">${StopRecording}</span>
                     </button>
 
                     <button is="emby-playstatebutton" type="button" class="button-flat btnPlaystate hide detailButton" title="">
                         <div class="detailButton-content">
                             <span class="material-icons detailButton-icon check" aria-hidden="true"></span>
                         </div>
+                        <span class="detailButton-text button-text">${MarkPlayed}</span>
                     </button>
 
                     <button is="emby-ratingbutton" type="button" class="button-flat btnUserRating hide detailButton" title="${Rate}">
                         <div class="detailButton-content">
                             <span class="material-icons detailButton-icon favorite" aria-hidden="true"></span>
                         </div>
+                        <span class="detailButton-text button-text">${Favorite}</span>
                     </button>
 
                     <button is="emby-watchlistbutton" type="button" class="button-flat btnWatchlist hide detailButton" title="${AddToMyList}">
                         <div class="detailButton-content">
                             <span class="material-icons detailButton-icon btnWatchlistIcon library_add" aria-hidden="true"></span>
                         </div>
+                        <span class="detailButton-text button-text">${Watchlist}</span>
                     </button>
 
                     <button is="emby-button" type="button" class="button-flat btnSplitVersions hide detailButton" title="${ButtonSplit}">
                         <div class="detailButton-content">
                             <span class="material-icons detailButton-icon call_split" aria-hidden="true"></span>
                         </div>
+                        <span class="detailButton-text">${ButtonSplit}</span>
                     </button>
 
                     <button is="emby-button" type="button" class="button-flat btnMoreCommands hide detailButton" title="${ButtonMore}">
                         <div class="detailButton-content">
                             <span class="material-icons detailButton-icon more_vert" aria-hidden="true"></span>
                         </div>
+                        <span class="detailButton-text">${ButtonMore}</span>
                     </button>
                 </div>
             </div>
@@ -202,9 +212,7 @@
 
             <div class="verticalSection detailVerticalSection moreFromSeasonSection hide">
                 <h2 class="sectionTitle sectionTitle-cards padded-right"></h2>
-                <div is="emby-scroller" class="padded-top-focusscale padded-bottom-focusscale no-padding" data-centerfocus="true">
-                    <div is="emby-itemscontainer" class="scrollSlider focuscontainer-x itemsContainer"></div>
-                </div>
+                <div is="emby-itemscontainer" class="itemsContainer vertical-list focuscontainer-y"></div>
             </div>
 
             <div id="lyricsSection" class="verticalSection-extrabottompadding detailVerticalSection lyricsContainer hide">

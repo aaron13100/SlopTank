@@ -113,7 +113,7 @@ button::-moz-focus-inner {
     border-radius: 0.7em; /* card border + card border-radius */
 }
 
-.card.show-animation:focus > .cardBox {
+.card.show-animation:focus-within > .cardBox {
     transform: scale(1.07, 1.07);
 }
 
@@ -271,6 +271,12 @@ button::-moz-focus-inner {
 .cardFooter {
     padding: 0.3em 0.3em 0.5em 0.3em;
     position: relative;
+}
+
+.cardFooterLink {
+    display: block;
+    color: inherit;
+    text-decoration: none;
 }
 
 .visualCardBox {
@@ -816,9 +822,7 @@ button::-moz-focus-inner {
 }
 
 .cardOverlayContainer {
-    background: rgba(0, 0, 0, 0.5);
-    opacity: 0;
-    transition: opacity 0.2s;
+    background-color: transparent;
     position: absolute;
     top: 0;
     left: 0;
@@ -827,12 +831,7 @@ button::-moz-focus-inner {
     user-select: none;
     border-radius: 0.2em;
 
-    /** Disable pointer events for the overlay container, but allow them for its children */
     pointer-events: none;
-
-    * {
-        pointer-events: auto;
-    }
 }
 
 .visualCardBox .blurhash-canvas,
@@ -842,23 +841,33 @@ button::-moz-focus-inner {
     border-bottom-right-radius: 0;
 }
 
-.cardOverlayButton-hover {
-    opacity: 0;
-    transition: 0.2s;
+.cardOverlayContainer .cardOverlayButton {
+    pointer-events: auto;
+}
+
+.cardOverlayButton-hover,
+.cardOverlayButton-info {
     background: transparent;
     padding: 0.25em;
 }
 
-.cardOverlayButtonIcon-hover {
-    background: transparent !important;
+.cardOverlayButton-info {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-end: 0;
+    text-decoration: none;
 }
 
-.card-hoverable:focus-within,
-.card-hoverable:hover {
-    .cardOverlayContainer,
-    .cardOverlayButton-hover {
-        opacity: 1;
-    }
+.cardScalable-withInfo .cardIndicators {
+    inset-inline-end: 2.4em;
+}
+
+.cardOverlayButton-desktop {
+    display: none;
+}
+
+.cardOverlayButtonIcon-hover {
+    background: transparent !important;
 }
 
 .cardOverlayContainer > .cardOverlayFab-primary {
@@ -874,7 +883,34 @@ button::-moz-focus-inner {
     left: 50%;
 }
 
-.cardOverlayContainer > .cardOverlayFab-primary:hover {
-    transform: scale(1.4, 1.4);
-    transition: 0.2s;
+@media (hover: hover) and (pointer: fine) {
+    .cardOverlayContainer {
+        transition: background-color 0.2s;
+    }
+
+    .cardOverlayContainer .cardOverlayButton-hover {
+        opacity: 0;
+        pointer-events: none;
+        transition: transform 0.2s;
+    }
+
+    .cardOverlayButton-desktop {
+        display: inline-flex;
+    }
+
+    .card:focus-within,
+    .card:hover {
+        .cardOverlayContainer {
+            background-color: rgba(0, 0, 0, 0.5);
+        }
+
+        .cardOverlayButton-hover {
+            opacity: 1;
+            pointer-events: auto;
+        }
+    }
+
+    .cardOverlayFab-primary:hover {
+        transform: scale(1.4);
+    }
 }

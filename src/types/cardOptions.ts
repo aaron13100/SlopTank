@@ -4,6 +4,7 @@ import type { UserItemDataDto } from '@jellyfin/sdk/lib/generated-client/models/
 import type { BaseItemDtoImageBlurHashes } from '@jellyfin/sdk/lib/generated-client/models/base-item-dto-image-blur-hashes';
 import type { CollectionType } from '@jellyfin/sdk/lib/generated-client/models/collection-type';
 
+import type { TileSurface } from 'components/cardbuilder/tileAction';
 import { ItemAction } from 'constants/itemAction';
 import { CardShape } from 'utils/card';
 
@@ -12,6 +13,7 @@ import type { ItemDto } from './base/models/item-dto';
 import type { ParentId } from './library';
 
 export interface CardOptions {
+    surface?: TileSurface;
     itemsContainer?: HTMLElement | null;
     parentContainer?: HTMLElement | null;
     items?: ItemDto[] | null;

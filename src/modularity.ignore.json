@@ -159,8 +159,6 @@
         "src/apps/experimental/components/library/filter/FilterButton.tsx::FilterButton::87": 344,
         "src/apps/experimental/components/library/filter/FiltersStatus.tsx::FiltersStatus::24": 59,
         "src/apps/experimental/components/library/filter/FiltersVideoTypes.tsx::FiltersVideoTypes::27": 75,
-        "src/apps/experimental/features/details/components/buttons/MoreCommandsButton.tsx::MoreCommandsButton::98": 110,
-        "src/apps/experimental/features/details/components/buttons/PlayOrResumeButton.tsx::PlayOrResumeButton::24": 58,
         "src/apps/experimental/features/preferences/components/DisplayPreferences.tsx::DisplayPreferences::28": 193,
         "src/apps/experimental/features/preferences/components/LibraryPreferences.tsx::LibraryPreferences::19": 94,
         "src/apps/experimental/features/preferences/components/LocalizationPreferences.tsx::LocalizationPreferences::25": 57,

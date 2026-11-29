@@ -47,9 +47,9 @@ async function startPlayback(
 
     const primaryPlayButton = page.locator('.mainDetailButtons .btnPlay:visible');
     await expect(primaryPlayButton).toBeVisible({ timeout: 30_000 });
-    const replayButton = page.locator('.mainDetailButtons .btnReplay:visible');
-    const playButton = config.playFromBeginning && await replayButton.isVisible() ?
-        replayButton :
+    const restartButton = page.locator('.mainDetailButtons .btnRestart:visible');
+    const playButton = config.playFromBeginning && await restartButton.isVisible() ?
+        restartButton :
         primaryPlayButton;
     await playButton.click();
     await page.waitForURL(WATCH_PERMALINK_ROUTE, { timeout: 90_000 });
