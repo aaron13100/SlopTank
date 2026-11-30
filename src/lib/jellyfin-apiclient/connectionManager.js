@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-07-19, 2026-09-08, 2026-09-09, 2026-10-13, 2026-11-15, 2026-11-29.
+// SlopTank modification notice: added or changed by SlopTank on 2026-07-19, 2026-09-08, 2026-09-09, 2026-10-13, 2026-11-15, 2026-11-29, 2026-11-30.
 import { AUTHORIZATION_HEADER } from '@jellyfin/sdk/lib/constants';
 import { getAuthorizationHeader } from '@jellyfin/sdk/lib/utils';
 import { MINIMUM_VERSION } from '@jellyfin/sdk/lib/versions';
@@ -396,6 +396,9 @@ export default class ConnectionManager {
             }).catch(error => {
                 if (error?.status !== 401 && error?.status !== 403 && error?.code !== 'TIMEOUT') {
                     throw error;
+                }
+                if (error?.code === 'TIMEOUT') {
+                    console.warn('[ConnectionManager] External cookie authentication timed out; continuing signed out', error);
                 }
                 server.ExternalCookieSession = false;
                 server.UserId = null;
