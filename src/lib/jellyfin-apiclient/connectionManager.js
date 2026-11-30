@@ -394,7 +394,7 @@ export default class ConnectionManager {
                 server.UserId = user.Id;
                 server.ExternalCookieSession = true;
             }).catch(error => {
-                if (error?.status !== 401 && error?.status !== 403) {
+                if (error?.status !== 401 && error?.status !== 403 && error?.code !== 'TIMEOUT') {
                     throw error;
                 }
                 server.ExternalCookieSession = false;
