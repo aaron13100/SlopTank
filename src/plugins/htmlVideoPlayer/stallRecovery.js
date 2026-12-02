@@ -1,3 +1,4 @@
+// SlopTank modification notice: added or changed by SlopTank on 2026-11-29, 2026-12-02.
 // SlopTank addition, 2026-11-29.
 /** Watches one native direct-play source and resumes it after a connection loss. */
 const STALL_MS = 10000;

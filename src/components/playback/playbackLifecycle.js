@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-09-24, 2026-11-01, 2026-11-15.
+// SlopTank modification notice: added or changed by SlopTank on 2026-09-24, 2026-11-01, 2026-11-15, 2026-11-29, 2026-12-02.
 /**
  * Owns playback start, stop, error and player-handoff transitions and the
  * events they fire: reporting playback start/stop to the server, starting

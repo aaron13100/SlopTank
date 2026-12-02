@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-07-24, 2026-09-09, 2026-11-29.
+// SlopTank modification notice: added or changed by SlopTank on 2026-11-29, 2026-12-02.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import globalize from 'lib/globalize';

@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-09-24, 2026-11-15.
+// SlopTank modification notice: added or changed by SlopTank on 2026-09-24, 2026-11-15, 2026-11-29, 2026-12-02.
 /**
  * Playback reporting: reports playback start, progress and stop to the
  * Jellyfin server, and drives the periodic progress-report timer for the
