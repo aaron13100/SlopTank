@@ -190,6 +190,27 @@ export function createPlaybackLauncher(context) {
         return sourceItems.slice(failedIndex + 1).filter((remainingItem) => remainingItem.Type === 'Trailer');
     }
 
+    /**
+     * Fetches what carrying a previous item's audio/subtitle choice forward
+     * needs: the next item's streams and the user's remember-selection
+     * preferences. Only a queue transition (a previous source exists) calls
+     * this; a fresh start never does.
+     * @param {object} playOptions The play options of this start.
+     * @param {object} apiClient The api client for the item's server.
+     * @param {object} item The item about to play.
+     * @param {string} mediaSourceId Explicit media source selection, if any.
+     * @param {boolean} isLiveTv Whether the item is a live TV channel (no streams to match).
+     * @returns {Promise<{mediaStreams: object[], user: object}>} The inputs for autoSetNextTracks.
+     */
+    function resolveCarryForwardInputs(playOptions, apiClient, item, mediaSourceId, isLiveTv) {
+        const mediaStreamsPromise = isLiveTv ?
+            Promise.resolve([]) :
+            traceOperation(playOptions.startupTraceId, 'media-streams', () => resolvePlaybackMediaStreams(apiClient, item, mediaSourceId));
+        const userPromise = traceOperation(playOptions.startupTraceId, 'current-user', () => apiClient.getCurrentUser());
+
+        return Promise.all([mediaStreamsPromise, userPromise]).then(([mediaStreams, user]) => ({ mediaStreams, user }));
+    }
+
     function playAfterBitrateDetect(maxBitrate, item, playOptions, onPlaybackStartedFn, prevSource) {
         const startPosition = playOptions.startPositionTicks;
 
@@ -269,17 +290,18 @@ export function createPlaybackLauncher(context) {
         let mediaSourceId = playOptions.mediaSourceId;
         const apiClient = context.serverConnections.getApiClient(item.ServerId);
         const isLiveTv = [BaseItemKind.TvChannel, BaseItemKind.LiveTvChannel].includes(item.Type);
-        const getMediaStreams = isLiveTv ?
-            Promise.resolve([]) :
-            traceOperation(playOptions.startupTraceId, 'media-streams', () => resolvePlaybackMediaStreams(apiClient, item, mediaSourceId));
-
         const deviceProfilePromise = traceOperation(playOptions.startupTraceId, 'device-profile', () => player.getDeviceProfile(item));
-        const userPromise = traceOperation(playOptions.startupTraceId, 'current-user', () => apiClient.getCurrentUser());
 
-        return Promise.all([promise, deviceProfilePromise, userPromise, getMediaStreams]).then(function (responses) {
+        // PlaybackInfo is asked for as soon as the device profile exists. The
+        // item's streams and the user's remember-selection preferences only
+        // matter when a previous item's track choice is carried forward onto
+        // this one (next or previous in the queue), so a fresh start never
+        // waits for either.
+        const carryForwardPromise = prevSource ? resolveCarryForwardInputs(playOptions, apiClient, item, mediaSourceId, isLiveTv) : Promise.resolve(null);
+
+        return Promise.all([promise, deviceProfilePromise, carryForwardPromise]).then(function (responses) {
             const deviceProfile = responses[1];
-            const user = responses[2];
-            const mediaStreams = responses[3];
+            const carryForward = responses[2];
 
             const audioStreamIndex = playOptions.audioStreamIndex;
             const subtitleStreamIndex = playOptions.subtitleStreamIndex;
@@ -308,7 +330,10 @@ export function createPlaybackLauncher(context) {
             const trackOptions = {};
             let isIdFallbackNeeded = false;
 
-            autoSetNextTracks(prevSource, mediaStreams, trackOptions, user.Configuration.RememberAudioSelections, user.Configuration.RememberSubtitleSelections);
+            if (carryForward) {
+                const { mediaStreams, user } = carryForward;
+                autoSetNextTracks(prevSource, mediaStreams, trackOptions, user.Configuration.RememberAudioSelections, user.Configuration.RememberSubtitleSelections);
+            }
             if (trackOptions.DefaultAudioStreamIndex != null) {
                 options.audioStreamIndex = trackOptions.DefaultAudioStreamIndex;
                 isIdFallbackNeeded = true;
