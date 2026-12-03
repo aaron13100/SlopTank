@@ -23,7 +23,9 @@ const MAX_EVENTS = 32;
 const MAX_INCIDENTS = 4;
 const MAX_INCIDENT_BYTES = 32768;
 const RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
-const WATCHDOG_MS = 30 * 1000;
+// The startup targets are 2 s (3 s under heavy load) to first frame, so an
+// incident is filed at 5 s, while the stage that is still pending is known.
+const WATCHDOG_MS = 5 * 1000;
 const MAX_DELIVERIES_PER_PHASE = 2;
 const UPLOAD_TIMEOUT_MS = 20_000;
 
