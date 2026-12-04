@@ -419,7 +419,6 @@
         "src/apiclient.d.ts::ApiClient::72": 233,
         "src/components/filterdialog/filterdialog.js::FilterDialog::166": 245,
         "src/components/playback/playbackmanager.js::PlaybackManager::717": 2820,
-        "src/components/playback/playqueuemanager.js::PlayQueueManager::21": 207,
         "src/components/router/appRouter.js::AppRouter::34": 394,
         "src/controllers/list.js::ItemsView::443": 717,
         "src/lib/jellyfin-apiclient/connectionManager.js::ConnectionManager::56": 560,

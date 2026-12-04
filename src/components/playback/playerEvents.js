@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-09-24, 2026-11-15.
+// SlopTank modification notice: added or changed by SlopTank on 2026-09-24, 2026-11-15, 2026-12-04.
 import Events from '../../utils/events.ts';
 import Screenfull from 'screenfull';
 
@@ -72,9 +72,12 @@ export function createPlayerEvents(context) {
         context.reporting.sendProgressUpdate(player, 'repeatmodechange');
     }
 
+    // Turning shuffle on or off reorders the queue, so the report carries the
+    // queue like the add, move and remove reports do; without it the server
+    // and every remote control keep showing the order from before the change.
     function onShuffleQueueModeChange() {
         const player = this;
-        context.reporting.sendProgressUpdate(player, 'shufflequeuemodechange');
+        context.reporting.sendProgressUpdate(player, 'shufflequeuemodechange', true);
     }
 
     function onPlaylistItemMove() {

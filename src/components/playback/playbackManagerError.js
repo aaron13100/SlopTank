@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-09-24, 2026-11-15.
+// SlopTank modification notice: added or changed by SlopTank on 2026-09-24, 2026-11-15, 2026-12-04.
 /**
  * Typed error for PlaybackManager contract violations: a caller handed the
  * playback manager (or one of its collaborator modules) something it cannot
@@ -29,7 +29,9 @@ export const PlaybackManagerErrorCode = Object.freeze({
     /** A play/queue request by item ids carried no server id. */
     MissingServerId: 'MISSING_SERVER_ID',
     /** removeFromPlaylist was called without playlist item ids. */
-    InvalidPlaylistItemIds: 'INVALID_PLAYLIST_ITEM_IDS'
+    InvalidPlaylistItemIds: 'INVALID_PLAYLIST_ITEM_IDS',
+    /** movePlaylistItem was asked to move an entry past the end of the queue. */
+    PlaylistIndexOutOfRange: 'PLAYLIST_INDEX_OUT_OF_RANGE'
 });
 
 /**
