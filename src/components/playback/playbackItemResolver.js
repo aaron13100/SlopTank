@@ -34,8 +34,8 @@ const UNLIMITED_ITEMS = -1;
  * Creates the playback item resolver.
  *
  * @param {object} context - The shared PlaybackContext built by playbackmanager.js.
- * @returns {object} getItemsForPlayback, getIntros, translateItemsForPlayback,
- * getAdditionalParts.
+ * @returns {object} getItemsForPlayback, prefetchIntros, getIntros,
+ * translateItemsForPlayback, getAdditionalParts.
  */
 export function createPlaybackItemResolver(context) {
     function getItemsForPlayback(serverId, query) {
@@ -91,21 +91,70 @@ export function createPlaybackItemResolver(context) {
         return isServerItem(item);
     }
 
-    function getIntros(firstItem, apiClient, options) {
-        if (options.startPositionTicks || options.startIndex || options.fullscreen === false || !enableIntros(firstItem) || !userSettings.enableCinemaMode()) {
-            return Promise.resolve({
-                Items: []
-            });
+    function wantsIntros(item) {
+        return enableIntros(item) && userSettings.enableCinemaMode();
+    }
+
+    /**
+     * The one pre-roll lookup started ahead of its play request, or null.
+     * A later prefetch for another item replaces it, so nothing accumulates
+     * and no expiry is needed: a pre-roll is a trailer or bumper, which does
+     * not go stale. `result` stays null until the server has answered.
+     */
+    let prefetchedIntros = null;
+
+    /**
+     * Starts the cinema-mode pre-roll lookup for an item the user is about to
+     * play, so the answer is already here when the start asks for it. Safe to
+     * call repeatedly: an item already looked up is not asked again. A failure
+     * is logged and means no pre-roll, never a failed start.
+     *
+     * @param {object} item The item that may be played next.
+     */
+    function prefetchIntros(item) {
+        if (!item || !wantsIntros(item) || prefetchedIntros?.itemId === item.Id) {
+            return;
         }
 
-        return apiClient.getIntros(firstItem.Id).then(function (result) {
-            return result;
-        }, function (error) {
-            console.warn('[playbackmanager] intros request failed:', error);
-            return Promise.resolve({
-                Items: []
+        const entry = { itemId: item.Id, result: null };
+        prefetchedIntros = entry;
+        try {
+            context.serverConnections.getApiClient(item.ServerId).getIntros(item.Id).then(function (result) {
+                entry.result = result;
+            }, function (error) {
+                console.warn('[playbackmanager] intros request failed:', error);
+                entry.result = { Items: [] };
             });
-        });
+        } catch (error) {
+            console.warn('[playbackmanager] intros request could not be started:', error);
+            entry.result = { Items: [] };
+        }
+    }
+
+    /**
+     * The pre-roll to play before an item, from the lookup prefetchIntros
+     * started. Never waits for the network: when the lookup has not been
+     * started or the server has not answered yet, the start goes ahead without
+     * a pre-roll. A pre-roll plays once; the next start looks it up afresh.
+     *
+     * @param {object} firstItem The item about to start.
+     * @param {object} options The play options of the request.
+     * @returns {Promise<{Items: object[]}>} The pre-roll items, possibly none.
+     */
+    function getIntros(firstItem, options) {
+        const none = { Items: [] };
+
+        if (options.startPositionTicks || options.startIndex || options.fullscreen === false || !wantsIntros(firstItem)) {
+            return Promise.resolve(none);
+        }
+
+        const entry = prefetchedIntros;
+        if (entry?.itemId !== firstItem.Id || !entry.result) {
+            return Promise.resolve(none);
+        }
+
+        prefetchedIntros = null;
+        return Promise.resolve(entry.result);
     }
 
     async function translateItemsForPlayback(items, options) {
@@ -417,6 +466,7 @@ export function createPlaybackItemResolver(context) {
 
     return {
         getItemsForPlayback,
+        prefetchIntros,
         getIntros,
         translateItemsForPlayback,
         getAdditionalParts

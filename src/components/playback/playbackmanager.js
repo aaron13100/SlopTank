@@ -172,6 +172,7 @@ export class PlaybackManager {
 
         self.translateItemsForPlayback = items.translateItemsForPlayback;
         self.getItemsForPlayback = items.getItemsForPlayback;
+        self.prefetchIntros = items.prefetchIntros;
 
         self.getMaxStreamingBitrate = streams.getMaxStreamingBitrate;
         self.enableAutomaticBitrateDetection = streams.enableAutomaticBitrateDetection;

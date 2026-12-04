@@ -577,6 +577,9 @@ function reloadFromItem(instance, page, params, item, user) {
     renderTimerEditor(page, item, apiClient, user);
     setInitialCollapsibleState(page, item, apiClient, params.context, user);
     const canPlay = reloadPlayButtons(page, item);
+    // Ask for the cinema-mode pre-roll now, so it is ready when Play is clicked
+    // instead of being waited for after the click.
+    playbackManager.prefetchIntros(item);
 
     setTrailerButtonVisibility(page, item);
 

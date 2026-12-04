@@ -303,6 +303,27 @@ describe('playback startup trace recovery', () => {
         ]));
     });
 
+    it('files the timing incident at 5 seconds, not later, and only once per start', async () => {
+        vi.useFakeTimers();
+        installSdkRouteAdapter();
+        const apiClient = offlineApiClient(Promise.resolve());
+        const attemptId = beginPlaybackStartupTrace({ itemId: 'item-five-second-watchdog', serverId: SERVER_ID, apiClient, stage: 'playback-info' });
+
+        await vi.advanceTimersByTimeAsync(4_999);
+        expect(uploadedRequests, 'no report may be filed before the 5-second target').toHaveLength(0);
+
+        await vi.advanceTimersByTimeAsync(1);
+        await vi.waitFor(() => expect(uploadedRequests).toHaveLength(1));
+        expect(JSON.parse(uploadedRequests[0].body)).toMatchObject({
+            attemptId,
+            status: 'incident',
+            pendingStage: 'playback-info'
+        });
+
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(uploadedRequests, 'a start reports its incident once').toHaveLength(1);
+    });
+
     it('does not resend an acknowledged phase when a replaced document restores a stale session mirror', async () => {
         vi.useFakeTimers();
         installSdkRouteAdapter();
