@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-07-18, 2026-07-19, 2026-07-31, 2026-08-01, 2026-09-08, 2026-09-09, 2026-09-25, 2026-09-27, 2026-11-15.
+// SlopTank modification notice: added or changed by SlopTank on 2026-07-18, 2026-07-19, 2026-07-31, 2026-08-01, 2026-09-08, 2026-09-09, 2026-09-25, 2026-09-27, 2026-11-15, 2026-12-04.
 // @ts-check
 
 import eslint from '@eslint/js';
@@ -188,18 +188,23 @@ export default tseslint.config(
         }
     },
 
-    // Test files never reach the browser bundle: Playwright specs run in Node
-    // and Vitest specs run in jsdom, so an API a test harness uses to drive a
-    // case says nothing about what the shipped app requires of a TV browser.
+    // Only src/ is bundled for the browser. Everything else here runs in Node
+    // (build scripts, webpack and Vite configs, Playwright specs), and Vitest
+    // specs inside src/ run in jsdom, so an API they use says nothing about
+    // what the shipped app requires of a TV browser.
+    {
+        ignores: [ 'src/**' ],
+        rules: {
+            'compat/compat': 'off'
+        }
+    },
     {
         files: [
-            'e2e/**',
-            'playwright.config.ts',
-            '**/*.test.js',
-            '**/*.test.jsx',
-            '**/*.test.mjs',
-            '**/*.test.ts',
-            '**/*.test.tsx'
+            'src/**/*.test.js',
+            'src/**/*.test.jsx',
+            'src/**/*.test.mjs',
+            'src/**/*.test.ts',
+            'src/**/*.test.tsx'
         ],
         rules: {
             'compat/compat': 'off'
