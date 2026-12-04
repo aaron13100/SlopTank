@@ -1,19 +1,20 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-10-13, 2026-11-15.
+// SlopTank modification notice: added or changed by SlopTank on 2026-10-13, 2026-11-15, 2026-12-04.
 /**
  * Cross-document durable claims for bounded playback-startup log delivery.
  * @module playbackStartupTraceDeliveryJournal
  */
 import { randomId } from '../../utils/random.ts';
+import { MAX_TRACE_DOCUMENT_BYTES, TRACE_PHASES, isTraceDocument, traceIdentifier } from './playbackStartupTraceSchema';
 
 const DATABASE_NAME = 'sloptank.playbackStartupTrace';
 const DATABASE_VERSION = 1;
 const STORE_NAME = 'deliveries';
-const SCHEMA_VERSION = 1;
+const ROW_SCHEMA_VERSION = 1;
 const JOURNAL_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_JOURNAL_ATTEMPTS = 128;
 const MAX_JOURNAL_ROWS = 256;
-const MAX_DELIVERIES_PER_PHASE = 2;
-const MAX_PHASE_PAYLOAD_BYTES = 32768;
+/** Uploads one trace phase may claim; bounds duplicates when a response is lost. */
+export const MAX_DELIVERIES_PER_PHASE = 2;
 const JOURNAL_OPERATION_TIMEOUT_MS = 5000;
 const CLAIM_LEASE_MS = 30000;
 const DEFINITE_FAILURE_RETRY_DELAY_MS = 1000;
@@ -24,47 +25,13 @@ const ROW_FIELDS = [
     'firstPayloadTemplate', 'activeClaim', 'retryNotBeforeMs'
 ];
 const CLAIM_FIELDS = ['claimId', 'ordinal', 'documentEpoch', 'claimedAtMs', 'expiresAtMs'];
-const PAYLOAD_FIELDS = [
-    'version', 'attemptId', 'phase', 'startedAt', 'elapsedMs',
-    'serverId', 'status', 'pendingStage', 'events', 'mediaSnapshot'
-];
-const PAYLOAD_STATUSES = new Set(['starting', 'incident', 'abandoned', 'complete', 'cancelled']);
-const PAYLOAD_PHASES = new Set(['incident', 'completion']);
-const PAYLOAD_STAGES = new Set([
-    'route', 'item-fetch', 'translate-items', 'additional-parts', 'intro-lookup',
-    'preplay-interceptors', 'bitrate', 'player-choice', 'device-profile',
-    'current-user', 'media-streams', 'playback-info', 'stream-info', 'player-play',
-    'playback-start', 'create-media-element', 'update-video-url', 'set-current-src',
-    'osd-preparing', 'osd-ready', 'firstvideoframe', 'videoready', 'pagehide',
-    'cancelled', 'loadstart', 'loadedmetadata', 'canplay', 'playing', 'waiting',
-    'stalled', 'seeked', 'error', 'abort'
-]);
-const PAYLOAD_OUTCOMES = new Set(['begin', 'resolved', 'rejected', 'visible', 'hidden', 'abandoned', 'cancelled', 'complete']);
-const PAYLOAD_PLAY_METHODS = new Set(['DirectPlay', 'DirectStream', 'Transcode', 'Remux']);
-const PAYLOAD_REQUEST_KINDS = new Set(['playback-info', 'video', 'subtitle']);
-const PAYLOAD_MEDIA_EVENTS = new Set([
-    'loadstart', 'loadedmetadata', 'canplay', 'playing', 'waiting', 'stalled',
-    'seeked', 'error', 'abort', 'firstvideoframe', 'videoready'
-]);
-const PAYLOAD_FIELD_NAMES = new Set([
-    'outcome', 'mediaSourceId', 'container', 'playMethod', 'audioStreamIndex',
-    'subtitleStreamIndex', 'httpStatus', 'requestKind', 'mediaErrorCode',
-    'mediaReadyState', 'mediaNetworkState', 'currentTime', 'buffered', 'seekable',
-    'event', 'resourceDurationMs', 'resourceTransferSize'
-]);
-const MEDIA_SNAPSHOT_FIELDS = new Set([
-    'mediaReadyState', 'mediaNetworkState', 'currentTime', 'buffered', 'seekable', 'mediaErrorCode'
-]);
 
 function byteSize(text) {
     return new Blob([text]).size;
 }
 
 function boundedText(value, maxLength = 128) {
-    return typeof value === 'string'
-        && value.length > 0
-        && value.length <= maxLength
-        && /^[A-Za-z0-9_.+-]+$/.test(value);
+    return traceIdentifier(value, maxLength) !== undefined;
 }
 
 function isInteger(value) {
@@ -79,70 +46,15 @@ function hasExactFields(value, fields) {
     return keys.length === fields.length && keys.every((key, index) => key === expected[index]);
 }
 
-function validNumber(value) {
-    return typeof value === 'number' && Number.isFinite(value) && value >= 0;
-}
-
-function validRangeList(value) {
-    return Array.isArray(value) && value.length <= 4 && value.every(range =>
-        hasExactFields(range, ['start', 'end']) && validNumber(range.start) && validNumber(range.end) && range.end >= range.start
-    );
-}
-
-function validPayloadFields(fields) {
-    for (const [key, value] of Object.entries(fields)) {
-        if (!PAYLOAD_FIELD_NAMES.has(key)) return false;
-        if (key === 'outcome' && !PAYLOAD_OUTCOMES.has(value)) return false;
-        if (key === 'event' && !PAYLOAD_MEDIA_EVENTS.has(value)) return false;
-        if (key === 'requestKind' && !PAYLOAD_REQUEST_KINDS.has(value)) return false;
-        if (key === 'playMethod' && !PAYLOAD_PLAY_METHODS.has(value)) return false;
-        if (key === 'mediaSourceId' || key === 'container') {
-            if (!boundedText(value, 64)) return false;
-        } else if (key === 'httpStatus') {
-            if (value !== 'unknown' && (!Number.isInteger(value) || value < 100 || value > 599)) return false;
-        } else if (key === 'currentTime' || key === 'resourceDurationMs' || key === 'resourceTransferSize') {
-            if (!validNumber(value)) return false;
-        } else if (key === 'audioStreamIndex' || key === 'subtitleStreamIndex') {
-            if (!Number.isInteger(value) || value < -1) return false;
-        } else if (key === 'mediaErrorCode' || key === 'mediaReadyState' || key === 'mediaNetworkState') {
-            if (!Number.isInteger(value) || value < 0) return false;
-        } else if ((key === 'buffered' || key === 'seekable') && !validRangeList(value)) {
-            return false;
-        }
-    }
-    return true;
-}
-
 function validatePayloadTemplate(template, binding = {}) {
-    if (typeof template !== 'string' || byteSize(template) > MAX_PHASE_PAYLOAD_BYTES) return false;
+    if (typeof template !== 'string' || byteSize(template) > MAX_TRACE_DOCUMENT_BYTES) return false;
     let payload;
     try {
         payload = JSON.parse(template);
     } catch {
         return false;
     }
-    if (!hasExactFields(payload, PAYLOAD_FIELDS.concat(payload?.itemId !== undefined ? ['itemId'] : []))
-        || JSON.stringify(payload) !== template
-        || payload.version !== SCHEMA_VERSION || !PAYLOAD_PHASES.has(payload.phase)
-        || !boundedText(payload.serverId) || !boundedText(payload.attemptId)
-        || !PAYLOAD_STATUSES.has(payload.status) || !PAYLOAD_STAGES.has(payload.pendingStage)
-        || typeof payload.startedAt !== 'string' || !Number.isFinite(Date.parse(payload.startedAt))
-        || !validNumber(payload.elapsedMs) || (payload.itemId !== undefined && !boundedText(payload.itemId))
-        || !Array.isArray(payload.events) || payload.events.length > 32
-        || !payload.events.every(event => {
-            if (!event || typeof event !== 'object' || Array.isArray(event)
-                || !PAYLOAD_STAGES.has(event.stage) || !validNumber(event.elapsedMs)) return false;
-            const fields = { ...event };
-            delete fields.stage;
-            delete fields.elapsedMs;
-            return validPayloadFields(fields);
-        }) || !payload.mediaSnapshot || typeof payload.mediaSnapshot !== 'object' || Array.isArray(payload.mediaSnapshot)
-        || Object.entries(payload.mediaSnapshot).some(([key, value]) => {
-            if (!MEDIA_SNAPSHOT_FIELDS.has(key)) return true;
-            if (key === 'buffered' || key === 'seekable') return !validRangeList(value);
-            if (key === 'currentTime') return !validNumber(value);
-            return !Number.isInteger(value) || value < 0;
-        })) return false;
+    if (JSON.stringify(payload) !== template || !isTraceDocument(payload)) return false;
     return (binding.serverId === undefined || payload.serverId === binding.serverId)
         && (binding.attemptId === undefined || payload.attemptId === binding.attemptId)
         && (binding.phase === undefined || payload.phase === binding.phase)
@@ -188,8 +100,8 @@ function validateClaimHistory(history, count) {
 }
 
 function validateRow(row) {
-    if (!hasExactFields(row, ROW_FIELDS) || row.schemaVersion !== SCHEMA_VERSION
-        || !boundedText(row.serverId) || !boundedText(row.attemptId) || !PAYLOAD_PHASES.has(row.phase)
+    if (!hasExactFields(row, ROW_FIELDS) || row.schemaVersion !== ROW_SCHEMA_VERSION
+        || !boundedText(row.serverId) || !boundedText(row.attemptId) || !TRACE_PHASES.has(row.phase)
         || !isInteger(row.attemptStartedAtMs)
         || row.attemptExpiresAtMs !== row.attemptStartedAtMs + JOURNAL_TTL_MS
         || ![1, 2].includes(row.deliveryCount) || typeof row.acknowledged !== 'boolean'
@@ -419,7 +331,7 @@ function createNativeAdapter(indexedDb) {
 
 function validInput(input) {
     return input && boundedText(input.serverId) && boundedText(input.attemptId)
-        && PAYLOAD_PHASES.has(input.phase) && isInteger(input.attemptStartedAtMs);
+        && TRACE_PHASES.has(input.phase) && isInteger(input.attemptStartedAtMs);
 }
 
 function sameValue(left, right) {
@@ -506,10 +418,10 @@ function createPlaybackStartupTraceDeliveryJournal({
             return { kind: 'refused', reasonCode: 'invalid-template' };
         }
         try {
-            if (byteSize(serializeDeliveryPayload(payloadTemplate, 1)) > MAX_PHASE_PAYLOAD_BYTES) {
+            if (byteSize(serializeDeliveryPayload(payloadTemplate, 1)) > MAX_TRACE_DOCUMENT_BYTES) {
                 return { kind: 'refused', reasonCode: 'payload-too-large' };
             }
-            if (byteSize(serializeDeliveryPayload(payloadTemplate, 2)) > MAX_PHASE_PAYLOAD_BYTES) {
+            if (byteSize(serializeDeliveryPayload(payloadTemplate, 2)) > MAX_TRACE_DOCUMENT_BYTES) {
                 return { kind: 'refused', reasonCode: 'payload-too-large' };
             }
         } catch {
@@ -594,7 +506,7 @@ function createPlaybackStartupTraceDeliveryJournal({
                 const claimedAtMs = currentTimeMs;
                 const expiresAtMs = claimedAtMs + CLAIM_LEASE_MS;
                 const newRow = {
-                    schemaVersion: SCHEMA_VERSION,
+                    schemaVersion: ROW_SCHEMA_VERSION,
                     serverId,
                     attemptId,
                     phase,
