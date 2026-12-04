@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-10-13, 2026-10-16, 2026-11-15, 2026-12-03.
+// SlopTank modification notice: added or changed by SlopTank on 2026-10-13, 2026-10-16, 2026-11-15, 2026-12-03, 2026-12-04.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import axios from 'axios';
 
@@ -102,6 +102,11 @@ function installSdkRouteAdapter({ failDeliveries = 0, holdFirst = false } = {}) 
         firstRequestStarted = resolve;
     });
     axios.defaults.adapter = async config => {
+        // An upload pass pings the server before it claims a delivery; the
+        // ping is not an upload, so it is answered without being recorded.
+        if (String(config.url || '').endsWith('/System/Ping')) {
+            return { data: 'Jellyfin Server', status: 200, statusText: 'OK', headers: {}, config };
+        }
         const body = typeof config.data?.text === 'function' ? await config.data.text() : String(config.data || '');
         uploadedRequests.push({
             url: config.url,

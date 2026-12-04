@@ -816,7 +816,9 @@ export class HtmlVideoPlayer {
                     traceId = beginPlaybackStartupTrace({
                         stage,
                         itemId: item?.Id,
-                        apiClient: item?.ServerId ? ServerConnections.getApiClient(item.ServerId) : undefined,
+                        // An item without a known server still belongs to the signed-in
+                        // one; without a client the incident could never be uploaded.
+                        apiClient: (item?.ServerId && ServerConnections.getApiClient(item.ServerId)) || ServerConnections.currentApiClient(),
                         fields,
                         element: elem
                     });
