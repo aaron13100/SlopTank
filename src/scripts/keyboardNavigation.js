@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-09-08, 2026-09-09, 2026-09-26, 2026-11-15.
+// SlopTank modification notice: added or changed by SlopTank on 2026-09-08, 2026-09-09, 2026-09-26, 2026-11-15, 2026-12-04.
 /**
  * Module for performing keyboard navigation.
  * @module components/input/keyboardnavigation
@@ -233,9 +233,12 @@ export function enable() {
                 break;
 
             case 'Escape':
-                // Keyboard-focused popup menus use the same Back command as TV
-                // dialogs. Keep Escape outside these menus available to the page.
-                if (layoutManager.tv || document.activeElement?.closest('.dialog.opened[data-autofocus="keyboard"]')) {
+                // Popup menus (the dialogs that opt into keyboard autofocus) close
+                // through the same Back command as TV dialogs, whether or not they
+                // took focus: a menu opened with the mouse never does. Ask
+                // inputManager where the command would go, so the gate and the
+                // command agree. Keep Escape with no popup open available to the page.
+                if (layoutManager.tv || inputManager.getDefaultCommandTarget().closest?.('.dialog.opened[data-autofocus="keyboard"]')) {
                     inputManager.handleCommand('back');
                 } else {
                     capture = false;

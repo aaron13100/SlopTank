@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-07-23, 2026-09-09, 2026-09-26, 2026-11-15.
+// SlopTank modification notice: added or changed by SlopTank on 2026-07-23, 2026-09-09, 2026-09-26, 2026-11-15, 2026-12-04.
 import { appHost } from 'components/apphost';
 import focusManager from 'components/focusManager';
 import { playbackManager } from 'components/playback/playbackmanager';
@@ -71,6 +71,20 @@ function checkCommandTime(command) {
     return true;
 }
 
+/**
+ * The element a command with no explicit source goes to: the focused element,
+ * unless an open dialog is on top and focus is outside it (a popup opened with
+ * the mouse never takes focus), in which case the top dialog.
+ * @returns {Element|Window} The command target.
+ */
+export function getDefaultCommandTarget() {
+    const focused = document.activeElement || window;
+    const dialogs = document.querySelectorAll('.dialogContainer .dialog.opened');
+    const topDialog = dialogs.length ? dialogs[dialogs.length - 1] : null;
+
+    return topDialog && !topDialog.contains(focused) ? topDialog : focused;
+}
+
 export function handleCommand(commandName, options) {
     lastInputTime = new Date().getTime();
 
@@ -81,16 +95,7 @@ export function handleCommand(commandName, options) {
     }
 
     if (!sourceElement) {
-        sourceElement = document.activeElement || window;
-
-        const dialogs = document.querySelectorAll('.dialogContainer .dialog.opened');
-
-        // Suppose the top open dialog is active
-        const dlg = dialogs.length ? dialogs[dialogs.length - 1] : null;
-
-        if (dlg && !dlg.contains(sourceElement)) {
-            sourceElement = dlg;
-        }
+        sourceElement = getDefaultCommandTarget();
     }
 
     if (eventListenerCount) {
@@ -280,6 +285,7 @@ export default {
     recordInputType: recordInputType,
     isKeyboardInput: isKeyboardInput,
     handleCommand: handleCommand,
+    getDefaultCommandTarget: getDefaultCommandTarget,
     notify: notify,
     notifyMouseMove: notifyMouseMove,
     idleTime: idleTime,
