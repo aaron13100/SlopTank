@@ -33,6 +33,8 @@ export const TRACE_STAGES = new Set([
     'osd-ready', 'pagehide', 'cancelled', ...TRACE_MEDIA_EVENTS,
     'recovery-stall', 'recovery-attempt', 'recovery-outcome'
 ]);
+/** Stages that note what the page or media element did; they never change a trace's pending stage. */
+export const TRACE_OBSERVATIONAL_STAGES = new Set([...TRACE_MEDIA_EVENTS, 'osd-preparing', 'osd-ready', 'pagehide']);
 
 const OUTCOMES = new Set(['begin', 'resolved', 'rejected', 'visible', 'hidden', 'abandoned', 'cancelled', 'complete']);
 const REQUEST_KINDS = new Set(['playback-info', 'video', 'subtitle']);
@@ -59,7 +61,21 @@ export function traceIdentifier(value, maxLength = 128) {
         && /^[A-Za-z0-9_.+-]+$/.test(value) ? value : undefined;
 }
 
-function nonNegativeNumber(value) {
+/**
+ * Measures trace text the way the size limit counts it, in UTF-8 bytes.
+ * @param {string} text Serialized trace text.
+ * @returns {number} Size in UTF-8 bytes.
+ */
+export function traceTextBytes(text) {
+    return new Blob([text]).size;
+}
+
+/**
+ * Returns a finite, non-negative number (times, counts, positions) or undefined.
+ * @param {unknown} value Candidate number.
+ * @returns {number|undefined} The value when it is a finite number of at least zero.
+ */
+export function nonNegativeNumber(value) {
     return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
 }
 

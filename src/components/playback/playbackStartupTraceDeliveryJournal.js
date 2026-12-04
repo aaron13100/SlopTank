@@ -4,7 +4,7 @@
  * @module playbackStartupTraceDeliveryJournal
  */
 import { randomId } from '../../utils/random.ts';
-import { MAX_TRACE_DOCUMENT_BYTES, TRACE_PHASES, isTraceDocument, traceIdentifier } from './playbackStartupTraceSchema';
+import { MAX_TRACE_DOCUMENT_BYTES, TRACE_PHASES, isTraceDocument, traceIdentifier, traceTextBytes } from './playbackStartupTraceSchema';
 
 const DATABASE_NAME = 'sloptank.playbackStartupTrace';
 const DATABASE_VERSION = 1;
@@ -26,10 +26,6 @@ const ROW_FIELDS = [
 ];
 const CLAIM_FIELDS = ['claimId', 'ordinal', 'documentEpoch', 'claimedAtMs', 'expiresAtMs'];
 
-function byteSize(text) {
-    return new Blob([text]).size;
-}
-
 function boundedText(value, maxLength = 128) {
     return traceIdentifier(value, maxLength) !== undefined;
 }
@@ -47,7 +43,7 @@ function hasExactFields(value, fields) {
 }
 
 function validatePayloadTemplate(template, binding = {}) {
-    if (typeof template !== 'string' || byteSize(template) > MAX_TRACE_DOCUMENT_BYTES) return false;
+    if (typeof template !== 'string' || traceTextBytes(template) > MAX_TRACE_DOCUMENT_BYTES) return false;
     let payload;
     try {
         payload = JSON.parse(template);
@@ -418,10 +414,10 @@ function createPlaybackStartupTraceDeliveryJournal({
             return { kind: 'refused', reasonCode: 'invalid-template' };
         }
         try {
-            if (byteSize(serializeDeliveryPayload(payloadTemplate, 1)) > MAX_TRACE_DOCUMENT_BYTES) {
+            if (traceTextBytes(serializeDeliveryPayload(payloadTemplate, 1)) > MAX_TRACE_DOCUMENT_BYTES) {
                 return { kind: 'refused', reasonCode: 'payload-too-large' };
             }
-            if (byteSize(serializeDeliveryPayload(payloadTemplate, 2)) > MAX_TRACE_DOCUMENT_BYTES) {
+            if (traceTextBytes(serializeDeliveryPayload(payloadTemplate, 2)) > MAX_TRACE_DOCUMENT_BYTES) {
                 return { kind: 'refused', reasonCode: 'payload-too-large' };
             }
         } catch {

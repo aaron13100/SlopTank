@@ -1,7 +1,8 @@
 // SlopTank modification notice: added or changed by SlopTank on 2026-10-13, 2026-10-16, 2026-11-15, 2026-11-29, 2026-12-02, 2026-12-03, 2026-12-04.
 /**
- * Owns the bounded, reload-surviving video-startup trace, its session storage,
- * and its authenticated Jellyfin client-log upload boundary.
+ * Owns the bounded video-startup trace recorder and its authenticated Jellyfin
+ * client-log upload boundary. playbackStartupTraceStore.js persists the traces
+ * in session storage across reloads.
  * @module playbackStartupTrace
  */
 import { getClientLogApi } from '@jellyfin/sdk/lib/utils/api/client-log-api';
@@ -18,22 +19,32 @@ import {
     readPlaybackStartupDeliveryMirrors,
     serializePlaybackStartupDelivery
 } from './playbackStartupTraceDeliveryJournal';
+import { errorSummary, reportTraceProblem } from './playbackStartupTraceProblems';
 import {
     MAX_TRACE_DOCUMENT_BYTES,
     MAX_TRACE_EVENTS,
-    TRACE_MEDIA_EVENTS,
+    TRACE_OBSERVATIONAL_STAGES,
     TRACE_SCHEMA_VERSION,
     TRACE_STAGES,
-    TRACE_STATUSES,
+    nonNegativeNumber,
     sanitizeMediaSnapshot,
     sanitizeTraceFields,
-    traceIdentifier
+    traceIdentifier,
+    traceTextBytes
 } from './playbackStartupTraceSchema';
+import {
+    MAX_TRACE_RECORDS,
+    TRACE_CANCEL_REASONS,
+    TRACE_STATE_VERSION,
+    TRACE_STORAGE_KEY,
+    findAttempt,
+    hasPendingUpload,
+    isPhasePending,
+    readTraceState,
+    uploadPhases,
+    writeTraceState
+} from './playbackStartupTraceStore';
 
-const STORAGE_KEY = 'sloptank.playbackStartupTrace.v1';
-const SCHEMA_VERSION = 1;
-const MAX_INCIDENTS = 4;
-const RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 // The startup targets are 2 s (3 s under heavy load) to first frame, so an
 // incident is filed at 5 s, while the stage that is still pending is known.
 const WATCHDOG_MS = 5 * 1000;
@@ -49,9 +60,6 @@ const TRANSIENT_JOURNAL_REFUSALS = new Set([
     'transaction-failed', 'transaction-aborted', 'readback-mismatch', 'journal-operation-failed'
 ]);
 const JOURNAL_RETRY_DELAY_MS = 30_000;
-
-const OBSERVATIONAL_STAGES = new Set([...TRACE_MEDIA_EVENTS, 'osd-preparing', 'osd-ready', 'pagehide']);
-const ALLOWED_CANCEL_REASONS = new Set(['cancelled', 'item-switch', 'superseded']);
 
 const timers = new Map();
 const monotonicStarts = new Map();
@@ -71,37 +79,6 @@ let deliveryJournal = {
 };
 
 const defaultDeliveryJournal = deliveryJournal;
-
-function getSessionStorage() {
-    try {
-        return typeof window === 'undefined' ? null : window.sessionStorage;
-    } catch {
-        return null;
-    }
-}
-
-function emptyState() {
-    return { version: SCHEMA_VERSION, incidents: [] };
-}
-
-/**
- * Reports why a trace could not be recorded or delivered. Trace failures never
- * reach playback, so each one is logged with a stable code instead of vanishing.
- * @param {string} code Stable problem code.
- * @param {object} [detail] Ids, reason codes and error summaries; never tokens or URLs.
- */
-function reportTraceProblem(code, detail = {}) {
-    console.warn(`[PlaybackStartupTrace] ${code}`, detail);
-}
-
-function errorSummary(error) {
-    return {
-        name: typeof error?.name === 'string' ? error.name : typeof error,
-        code: error?.code ?? error?.reasonCode,
-        status: error?.response?.status ?? error?.status,
-        message: typeof error?.message === 'string' ? error.message.slice(0, 160) : undefined
-    };
-}
 
 function cleanupAttemptMemory(attemptId) {
     const timer = timers.get(attemptId);
@@ -136,7 +113,7 @@ function reconcileAttemptMemory(incidents) {
             queuedFlushApiClients.delete(serverId);
         }
     }
-    while (queuedFlushApiClients.size > MAX_INCIDENTS) {
+    while (queuedFlushApiClients.size > MAX_TRACE_RECORDS) {
         queuedFlushApiClients.delete(queuedFlushApiClients.keys().next().value);
     }
     for (const serverId of unreachableRetries.keys()) {
@@ -160,212 +137,28 @@ function reconcileAttemptMemory(incidents) {
     }
 }
 
-function utf8Size(value) {
-    return new Blob([value]).size;
-}
-
-function finiteNumber(value, minimum = 0) {
-    return typeof value === 'number' && Number.isFinite(value) && value >= minimum ? value : undefined;
-}
-
 function rangeSummary(ranges) {
     if (!ranges || typeof ranges.length !== 'number') return undefined;
     const count = Math.min(ranges.length, 4);
     const summary = [];
     for (let index = 0; index < count; index++) {
-        const start = finiteNumber(ranges.start(index));
-        const end = finiteNumber(ranges.end(index));
+        const start = nonNegativeNumber(ranges.start(index));
+        const end = nonNegativeNumber(ranges.end(index));
         if (start !== undefined && end !== undefined) summary.push({ start, end });
     }
     return summary;
 }
 
 function readState() {
-    const storage = getSessionStorage();
-    if (!storage) {
-        reconcileAttemptMemory([]);
-        return emptyState();
-    }
-    const state = parseStoredState(storage.getItem(STORAGE_KEY));
+    const state = readTraceState();
     reconcileAttemptMemory(state.incidents);
     return state;
 }
 
-function parseStoredState(serialized) {
-    try {
-        const saved = JSON.parse(serialized || 'null');
-        if (saved?.version !== SCHEMA_VERSION || !Array.isArray(saved.incidents)) return emptyState();
-        const oldest = currentTimeMs() - RETENTION_MS;
-        const incidents = saved.incidents.flatMap(record => {
-            const startedAtMs = Date.parse(record?.startedAt || '');
-            if (!Number.isFinite(startedAtMs) || startedAtMs < oldest || !traceIdentifier(record?.attemptId, 64)
-                || !TRACE_STATUSES.has(record.status) || !TRACE_STAGES.has(record.pendingStage)) return [];
-            const phaseState = {};
-            for (const phase of ['incident', 'completion']) {
-                const savedPhase = record.phaseState?.[phase];
-                if (savedPhase && Number.isInteger(savedPhase.deliveries) && savedPhase.deliveries >= 0) {
-                    phaseState[phase] = {
-                        deliveries: Math.min(savedPhase.deliveries, MAX_DELIVERIES_PER_PHASE),
-                        acknowledged: savedPhase.acknowledged === true
-                    };
-                }
-            }
-            const events = Array.isArray(record.events) ? record.events.flatMap((event, index) => {
-                if (!TRACE_STAGES.has(event?.stage)) return [];
-                const elapsedMs = finiteNumber(event.elapsedMs);
-                if (elapsedMs === undefined) return [];
-                const eventDocumentEpoch = traceIdentifier(event.documentEpoch, 64) ? event.documentEpoch : 'legacy';
-                const savedEventCounter = Number.isSafeInteger(event.eventCounter) && event.eventCounter >= 0 ? event.eventCounter : index;
-                const recordedAtMs = finiteNumber(event.recordedAtMs) ?? (startedAtMs + elapsedMs);
-                const eventSnapshot = event.mediaSnapshot && typeof event.mediaSnapshot === 'object' ?
-                    sanitizeMediaSnapshot(event.mediaSnapshot) : undefined;
-                return [{
-                    stage: event.stage,
-                    elapsedMs,
-                    documentEpoch: eventDocumentEpoch,
-                    eventCounter: savedEventCounter,
-                    recordedAtMs,
-                    ...(eventSnapshot ? { mediaSnapshot: eventSnapshot } : {}),
-                    ...sanitizeTraceFields(event)
-                }];
-            }).slice(-MAX_TRACE_EVENTS) : [];
-            return [{
-                attemptId: record.attemptId,
-                version: SCHEMA_VERSION,
-                startedAt: new Date(startedAtMs).toISOString(),
-                itemId: traceIdentifier(record.itemId),
-                serverId: traceIdentifier(record.serverId),
-                status: record.status,
-                pendingStage: record.pendingStage,
-                events,
-                phaseState,
-                mediaSnapshot: sanitizeMediaSnapshot(record.mediaSnapshot),
-                ...(ALLOWED_CANCEL_REASONS.has(record.cancelReason) ? { cancelReason: record.cancelReason } : {})
-            }];
-        });
-        return { version: SCHEMA_VERSION, incidents: retainIncidents(incidents) };
-    } catch (error) {
-        reportTraceProblem('trace-state-unreadable', errorSummary(error));
-        return emptyState();
-    }
-}
-
-function trimIncident(record) {
-    while (utf8Size(JSON.stringify(record)) > MAX_TRACE_DOCUMENT_BYTES && record.events.length) {
-        record.events.shift();
-    }
-    return record;
-}
-
-function retainIncidents(incidents) {
-    const protectedRecords = incidents.filter(record => record.status === 'starting' || hasPendingUpload(record));
-    const nonUploadable = incidents.filter(record => record.status !== 'starting' && !hasPendingUpload(record));
-    const retainedProtected = protectedRecords.slice(-MAX_INCIDENTS);
-    if (protectedRecords.length > retainedProtected.length) {
-        // The schema has a hard four-record cap; retain the newest uploadable
-        // incidents and active starts deterministically; expose overflow without IDs.
-        console.warn('[PlaybackStartupTrace] protected trace retention cap reached');
-    }
-    const retainedIds = new Set(retainedProtected.map(record => record.attemptId));
-    const available = MAX_INCIDENTS - retainedProtected.length;
-    const retainedOther = available > 0 ? nonUploadable.slice(-available) : [];
-    for (const record of retainedOther) retainedIds.add(record.attemptId);
-    return incidents.filter(record => retainedIds.has(record.attemptId)).map(trimIncident);
-}
-
 function writeState(state) {
-    const storage = getSessionStorage();
-    if (!storage) {
-        reportTraceProblem('trace-write-failed', { reason: 'storage-unavailable' });
-        return false;
-    }
-    let candidate = state;
-    let lastError;
-    for (let pass = 0; pass < 3; pass++) {
-        try {
-            candidate = mergeStates(parseStoredState(storage.getItem(STORAGE_KEY)), candidate);
-            candidate.incidents = retainIncidents(candidate.incidents);
-            const serialized = JSON.stringify(candidate);
-            storage.setItem(STORAGE_KEY, serialized);
-            const readback = storage.getItem(STORAGE_KEY);
-            if (readback === serialized) {
-                reconcileAttemptMemory(candidate.incidents);
-                return true;
-            }
-            candidate = mergeStates(parseStoredState(readback), candidate);
-        } catch (error) {
-            // Retry one bounded re-read/merge cycle after storage races or quota
-            // failures; diagnostic storage never rejects playback work.
-            lastError = error;
-        }
-    }
-    reportTraceProblem('trace-write-failed', lastError ? { reason: 'storage-error', error: errorSummary(lastError) } : { reason: 'readback-mismatch' });
-    return false;
-}
-
-const STATUS_PRECEDENCE = new Map([
-    ['starting', 0], ['abandoned', 1], ['incident', 2], ['complete', 3], ['cancelled', 4]
-]);
-
-function compareEvents(left, right) {
-    return left.recordedAtMs - right.recordedAtMs
-        || left.documentEpoch.localeCompare(right.documentEpoch)
-        || left.eventCounter - right.eventCounter;
-}
-
-function eventIdentity(event) {
-    return `${event.documentEpoch}:${event.eventCounter}`;
-}
-
-function mergePhaseStates(left = {}, right = {}) {
-    const result = {};
-    for (const phase of ['incident', 'completion']) {
-        const a = left[phase];
-        const b = right[phase];
-        if (!a && !b) continue;
-        result[phase] = {
-            deliveries: Math.max(a?.deliveries || 0, b?.deliveries || 0),
-            acknowledged: a?.acknowledged === true || b?.acknowledged === true
-        };
-    }
-    return result;
-}
-
-function mergeRecords(latest, candidate) {
-    if (!latest) return candidate;
-    if (!candidate) return latest;
-    const byIdentity = new Map();
-    for (const event of [...latest.events, ...candidate.events]) byIdentity.set(eventIdentity(event), event);
-    const events = Array.from(byIdentity.values()).sort(compareEvents).slice(-MAX_TRACE_EVENTS);
-    const operationEvents = events.filter(event => !OBSERVATIONAL_STAGES.has(event.stage));
-    const latestOperation = operationEvents[operationEvents.length - 1];
-    const newestMedia = events.slice().reverse().find(event => event.mediaSnapshot);
-    const candidatePrecedence = STATUS_PRECEDENCE.get(candidate.status);
-    const latestPrecedence = STATUS_PRECEDENCE.get(latest.status);
-    const status = candidatePrecedence > latestPrecedence ? candidate.status : latest.status;
-    return {
-        ...latest,
-        ...candidate,
-        startedAt: latest.startedAt,
-        status,
-        pendingStage: latestOperation?.stage || latest.pendingStage,
-        events,
-        phaseState: mergePhaseStates(latest.phaseState, candidate.phaseState),
-        mediaSnapshot: newestMedia?.mediaSnapshot || candidate.mediaSnapshot || latest.mediaSnapshot || {}
-    };
-}
-
-function mergeStates(latest, candidate) {
-    const byAttempt = new Map();
-    for (const record of latest.incidents) byAttempt.set(record.attemptId, record);
-    for (const record of candidate.incidents) {
-        byAttempt.set(record.attemptId, mergeRecords(byAttempt.get(record.attemptId), record));
-    }
-    return { version: SCHEMA_VERSION, incidents: retainIncidents(Array.from(byAttempt.values())) };
-}
-
-function findAttempt(state, attemptId) {
-    return state.incidents.find(record => record.attemptId === attemptId);
+    const stored = writeTraceState(state);
+    if (stored) reconcileAttemptMemory(stored);
+    return Boolean(stored);
 }
 
 function appendEvent(record, stage, fields = {}, updatePendingStage = true) {
@@ -398,9 +191,9 @@ function monotonicNow() {
 function mediaSnapshot(element) {
     if (!element) return {};
     const snapshot = {
-        mediaReadyState: finiteNumber(element.readyState),
-        mediaNetworkState: finiteNumber(element.networkState),
-        currentTime: finiteNumber(element.currentTime),
+        mediaReadyState: nonNegativeNumber(element.readyState),
+        mediaNetworkState: nonNegativeNumber(element.networkState),
+        currentTime: nonNegativeNumber(element.currentTime),
         buffered: rangeSummary(element.buffered),
         seekable: rangeSummary(element.seekable)
     };
@@ -476,7 +269,7 @@ function serializablePhaseTemplate(record, phase) {
         mediaSnapshot: record.mediaSnapshot || {}
     };
     let text = JSON.stringify(body);
-    while (utf8Size(serializePlaybackStartupDelivery(text, MAX_DELIVERIES_PER_PHASE)) > MAX_TRACE_DOCUMENT_BYTES && body.events.length) {
+    while (traceTextBytes(serializePlaybackStartupDelivery(text, MAX_DELIVERIES_PER_PHASE)) > MAX_TRACE_DOCUMENT_BYTES && body.events.length) {
         body.events.shift();
         text = JSON.stringify(body);
     }
@@ -498,19 +291,6 @@ function serverIdFromApiClient(apiClient) {
         reportTraceProblem('server-id-unreadable', errorSummary(error));
         return undefined;
     }
-}
-
-function uploadPhases(record) {
-    return record.status === 'complete' ? ['incident', 'completion'] : ['incident'];
-}
-
-function isPhasePending(record, phase) {
-    const phaseState = record.phaseState[phase];
-    return Boolean(phaseState) && !phaseState.acknowledged && phaseState.deliveries < MAX_DELIVERIES_PER_PHASE;
-}
-
-function hasPendingUpload(record) {
-    return uploadPhases(record).some(phase => isPhasePending(record, phase));
 }
 
 function journalInput(record, phase, payloadTemplate) {
@@ -588,17 +368,8 @@ function isDefiniteHttpFailure(error) {
     return Number.isInteger(status) && status >= 100 && status <= 599;
 }
 
-function publicTraceRecord(record) {
-    return {
-        ...record,
-        events: record.events.map(event => Object.fromEntries(Object.entries(event).filter(([key]) =>
-            !['documentEpoch', 'eventCounter', 'recordedAtMs', 'mediaSnapshot'].includes(key)
-        )))
-    };
-}
-
 async function flushPhase(apiClient, record, phase) {
-    const payloadTemplate = serializablePhaseTemplate(publicTraceRecord(record), phase);
+    const payloadTemplate = serializablePhaseTemplate(record, phase);
     const request = journalInput(record, phase, payloadTemplate);
     const claim = await deliveryJournal.claimDelivery(request);
     if (claim.kind === 'claimed') {
@@ -707,7 +478,9 @@ async function serverAnswers(apiClient, serverId) {
         const retryInMs = UNREACHABLE_RETRY_DELAYS_MS[Math.min(failures, UNREACHABLE_RETRY_DELAYS_MS.length) - 1];
         reportTraceProblem('server-unreachable', { failures, retryInMs, error: errorSummary(error) });
         clearUnreachableRetry(serverId);
-        const timer = setTimeout(() => void flushPendingPlaybackStartupTraces(apiClient), retryInMs);
+        const timer = setTimeout(() => {
+            void flushPendingPlaybackStartupTraces(apiClient);
+        }, retryInMs);
         unreachableRetries.set(serverId, { failures, timer });
         return false;
     }
@@ -733,7 +506,7 @@ export function beginPlaybackStartupTrace(options = {}) {
         const now = currentTimeMs();
         const record = {
             attemptId,
-            version: SCHEMA_VERSION,
+            version: TRACE_STATE_VERSION,
             startedAt: new Date(now).toISOString(),
             itemId: traceIdentifier(options.itemId),
             serverId: traceIdentifier(options.serverId || serverIdFromApiClient(options.apiClient)),
@@ -778,7 +551,7 @@ export function recordPlaybackStartupTrace(attemptId, stage, fields, element) {
         const state = readState();
         const record = findAttempt(state, attemptId);
         if (!record || record.status === 'complete' || record.status === 'cancelled') return;
-        const event = appendEvent(record, stage, fields, !OBSERVATIONAL_STAGES.has(stage));
+        const event = appendEvent(record, stage, fields, !TRACE_OBSERVATIONAL_STAGES.has(stage));
         if (element) {
             record.mediaSnapshot = mediaSnapshot(element);
             if (event) event.mediaSnapshot = record.mediaSnapshot;
@@ -842,7 +615,7 @@ function recordPlaybackIncident(attemptId, stage, fields) {
         }
         record.status = 'incident';
         record.phaseState.incident ||= { deliveries: 0, acknowledged: false };
-        appendEvent(record, stage, fields, !OBSERVATIONAL_STAGES.has(stage));
+        appendEvent(record, stage, fields, !TRACE_OBSERVATIONAL_STAGES.has(stage));
         record.mediaSnapshot ||= {};
         writeState(state);
         const timer = timers.get(attemptId);
@@ -869,7 +642,7 @@ export function completePlaybackStartupTrace(attemptId, stage, element) {
         const state = readState();
         const record = findAttempt(state, attemptId);
         if (!record) return;
-        const event = appendEvent(record, stage, { outcome: 'complete' }, !OBSERVATIONAL_STAGES.has(stage));
+        const event = appendEvent(record, stage, { outcome: 'complete' }, !TRACE_OBSERVATIONAL_STAGES.has(stage));
         if (element) {
             record.mediaSnapshot = mediaSnapshot(element);
             if (event) event.mediaSnapshot = record.mediaSnapshot;
@@ -909,7 +682,7 @@ export function cancelPlaybackStartupTrace(attemptId, reason = 'cancelled') {
         record.status = 'cancelled';
         appendEvent(record, 'cancelled', { outcome: 'cancelled' });
         record.phaseState.incident ||= { deliveries: 0, acknowledged: false };
-        record.cancelReason = ALLOWED_CANCEL_REASONS.has(reason) ? reason : 'cancelled';
+        record.cancelReason = TRACE_CANCEL_REASONS.has(reason) ? reason : 'cancelled';
         const timer = timers.get(attemptId);
         if (timer !== undefined) clearTimeout(timer);
         timers.delete(attemptId);
@@ -982,7 +755,7 @@ export function flushPendingPlaybackStartupTraces(apiClient) {
  * @returns {string} Session storage key for schema version 1.
  */
 export function playbackStartupTraceStorageKey() {
-    return STORAGE_KEY;
+    return TRACE_STORAGE_KEY;
 }
 
 /**
