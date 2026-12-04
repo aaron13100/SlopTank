@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-09-22, 2026-09-30, 2026-11-04, 2026-11-15.
+// SlopTank modification notice: added or changed by SlopTank on 2026-09-22, 2026-09-30, 2026-11-04, 2026-11-15, 2026-12-04.
 import { expect, test } from '@playwright/test';
 import { login, onScreenState } from './fixtures';
 
@@ -15,10 +15,12 @@ import { login, onScreenState } from './fixtures';
  * UpdateUserPassword -> RevokeUserTokens), which would sign out the real
  * account's other sessions.
  *
- * Env: E2E_USERNAME, E2E_PASSWORD, E2E_BASE_URL. Any admin account works.
+ * Env: E2E_ADMIN_USERNAME, E2E_ADMIN_PASSWORD, E2E_BASE_URL. The dashboard
+ * user pages need an admin account; the ordinary E2E_USERNAME is a hidden
+ * non-admin test user so playback tests never touch the owner's watch state.
  */
-const USERNAME = process.env.E2E_USERNAME as string;
-const PASSWORD = process.env.E2E_PASSWORD as string;
+const USERNAME = process.env.E2E_ADMIN_USERNAME as string;
+const PASSWORD = process.env.E2E_ADMIN_PASSWORD as string;
 
 test.setTimeout(180_000);
 
