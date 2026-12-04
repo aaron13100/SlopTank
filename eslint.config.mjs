@@ -4,7 +4,6 @@
 import eslint from '@eslint/js';
 import comments from '@eslint-community/eslint-plugin-eslint-comments/configs';
 import compat from 'eslint-plugin-compat';
-import globals from 'globals';
 // @ts-expect-error Missing type definition
 import importPlugin from 'eslint-plugin-import';
 import jsxA11y from 'eslint-plugin-jsx-a11y';
@@ -15,6 +14,8 @@ import sonarjs from 'eslint-plugin-sonarjs';
 import stylistic from '@stylistic/eslint-plugin';
 // eslint-disable-next-line import/no-unresolved
 import tseslint from 'typescript-eslint';
+
+import { runtimeEnvironments } from './eslint.environments.mjs';
 
 export default tseslint.config(
     eslint.configs.recommended,
@@ -166,23 +167,14 @@ export default tseslint.config(
         }
     },
 
-    // Config files use node globals
-    {
-        ignores: [ 'src' ],
-        languageOptions: {
-            globals: {
-                ...globals.node
-            }
-        }
-    },
+    // Where each file runs (its globals and module system). Shared with the
+    // commit-time undefined-names gate; see eslint.environments.mjs.
+    ...runtimeEnvironments,
 
     // Config files are commonjs by default
     {
         files: [ '**/*.{cjs,js}' ],
         ignores: [ 'src' ],
-        languageOptions: {
-            sourceType: 'commonjs'
-        },
         rules: {
             '@typescript-eslint/no-require-imports': 'off'
         }
@@ -220,32 +212,6 @@ export default tseslint.config(
             parserOptions: {
                 projectService: true,
                 tsconfigRootDir: import.meta.dirname
-            },
-            globals: {
-                ...globals.browser,
-                // Tizen globals
-                'tizen': false,
-                'webapis': false,
-                // WebOS globals
-                'webOS': false,
-                // Dependency globals
-                '$': false,
-                'jQuery': false,
-                // Jellyfin globals
-                'ApiClient': true,
-                'Events': true,
-                'chrome': true,
-                'Emby': false,
-                'Hls': true,
-                'LibraryMenu': true,
-                'Windows': false,
-                // Build time definitions
-                __COMMIT_SHA__: false,
-                __JF_BUILD_VERSION__: false,
-                __PACKAGE_JSON_NAME__: false,
-                __PACKAGE_JSON_VERSION__: false,
-                __USE_SYSTEM_FONTS__: false,
-                __WEBPACK_SERVE__: false
             }
         },
         settings: {
@@ -412,16 +378,6 @@ export default tseslint.config(
             'react/no-array-index-key': 'error',
             'react-hooks/rules-of-hooks': 'error',
             'react-hooks/exhaustive-deps': 'warn'
-        }
-    },
-
-    // Service worker
-    {
-        files: [ 'src/serviceworker.js' ],
-        languageOptions: {
-            globals: {
-                ...globals.serviceworker
-            }
         }
     },
 

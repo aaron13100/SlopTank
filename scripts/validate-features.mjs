@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// SlopTank modification notice: added or changed by SlopTank on 2026-07-23, 2026-09-09, 2026-09-24, 2026-09-27, 2026-10-16, 2026-11-15.
+// SlopTank modification notice: added or changed by SlopTank on 2026-07-23, 2026-09-09, 2026-09-24, 2026-09-27, 2026-10-16, 2026-11-15, 2026-12-04.
 // scripts/validate-features.mjs - Pre-commit + CI gate for feature path coverage
 //
 // Ported from a shared quality-gates template (validate-features.js)
@@ -44,6 +44,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
+import { GIT_BINARY_CANDIDATES, findGitBinary } from './gitBinary.mjs';
+
 function parseFeaturesFileArg(argv) {
     const flagIndex = argv.indexOf('--features');
     if (flagIndex !== -1 && argv[flagIndex + 1]) {
@@ -60,24 +62,15 @@ const argv = process.argv.slice(2);
 const featuresFile = parseFeaturesFileArg(argv);
 const staged = hasStagedFlag(argv);
 
-// Fixed allowlist of standard install directories for the git binary.
-// --staged always invokes git as an absolute path from this list rather
-// than a bare 'git' resolved through the inherited PATH: a PATH search
-// trusts every directory ahead of the real binary, so if PATH has been
-// tampered with upstream of this process (a compromised shell profile, a
-// malicious local bin directory prepended earlier in the chain) a bare
-// 'git' could silently run something else. Extend this list, do not widen
-// it to a PATH search, if a legitimate install location is missing.
-const GIT_BINARY_CANDIDATES = [ '/usr/bin/git', '/opt/homebrew/bin/git', '/usr/local/bin/git' ];
-
 /**
- * Resolve an absolute path to the git binary from GIT_BINARY_CANDIDATES.
+ * Resolve an absolute path to the git binary from the fixed allowlist in
+ * scripts/gitBinary.mjs (never a PATH search; that module says why).
  * Only called in --staged mode.
  *
  * @returns {string} absolute path to a git executable.
  */
 function resolveGitBinary() {
-    const found = GIT_BINARY_CANDIDATES.find((candidate) => fs.existsSync(candidate));
+    const found = findGitBinary();
     if (!found) {
         console.error(`--staged requires git; none found at: ${GIT_BINARY_CANDIDATES.join(', ')}`);
         process.exit(2);

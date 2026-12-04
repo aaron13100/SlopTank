@@ -65,6 +65,20 @@ else
     fi
     echo "features-gate: inapplicable to this static tree (features.json and application paths are absent)."
 fi
+
+# undefined-names gate: staged JavaScript must not call or read a name nothing
+# defines. The full typed lint is too slow for any hook here, so a module split
+# that left a caller behind bundled cleanly and failed only at run time (the
+# item page's Share command, 2026-10-06 to 2026-12-04). This runs no-undef
+# alone, with the full lint's parser and environments, on the staged bytes.
+if ! command -v node >/dev/null; then
+    echo "undefined-names gate: node not found; refusing to proceed (fail closed)." >&2
+    exit 1
+fi
+if ! node "$repository_root/scripts/check-staged-undefined-names.mjs"; then
+    echo "undefined-names gate: scripts/check-staged-undefined-names.mjs refused the staged files (its report is above)." >&2
+    exit 1
+fi
 # The full dependency graph gates npm run build:production. It exceeds the
 # owner's 60-second total commit budget and belongs in the explicit release path.
 
