@@ -1,4 +1,4 @@
-/* SlopTank modification notice: added or changed by SlopTank on 2026-11-29, 2026-12-02. */
+/* SlopTank modification notice: added or changed by SlopTank on 2026-11-29, 2026-12-02, 2026-12-04. */
 @use 'mixins' as *;
 
 // The padding of the header content on mobile needs to be adjusted
@@ -809,8 +809,10 @@
 
     .layout-desktop & {
         position: relative;
+        // Buttons that do not fit beside a readable title wrap onto their own line below it.
+        flex-wrap: wrap;
         margin-top: -7.2em;
-        height: 7.2em;
+        min-height: 7.2em;
     }
 
     .layout-tv & {
@@ -831,7 +833,8 @@
 .infoWrapper {
     min-width: 0;
     max-width: 100%;
-    flex: 1 0 0;
+    // The basis keeps the title column readable; when the buttons need more room the ribbon wraps them instead.
+    flex: 1 1 16em;
 
     .layout-mobile & {
         @media all and (max-width: 32em) {
@@ -907,6 +910,9 @@
         width: 25vw;
         // FIXME: the fixed width + max height cause the card to be cropped this needs a proper fix
         max-height: none;
+        // match the width: the float takes no room beside it, so the ribbon keeps the full width and its
+        // 32.45vw padding lines the title up with the content below
+        margin-right: -25vw;
     }
 
     .layout-tv & {
@@ -928,6 +934,13 @@
 
         .layout-desktop & {
             right: 3.3%;
+        }
+
+        // A right float gives up its room on the left side; a negative right margin would push it off screen.
+        .layout-desktop &,
+        .layout-tv & {
+            margin-right: 0;
+            margin-left: -25vw;
         }
     }
 }
