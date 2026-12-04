@@ -115,7 +115,7 @@ export function createPlaybackSession(context) {
 
         const apiClient = context.serverConnections.getApiClient(firstItem.ServerId);
 
-        return traceOperation(options.startupTraceId, 'intro-lookup', () => context.items.getIntros(firstItem, apiClient, options)).then(function (introsResult) {
+        return traceOperation(options.startupTraceId, 'intro-lookup', () => context.items.getIntros(firstItem, options)).then(function (introsResult) {
             const introItems = introsResult.Items;
             let introPlayOptions;
 
@@ -330,6 +330,10 @@ export function createPlaybackSession(context) {
                 Ids: options.ids.join(',')
             }))).Items;
         }
+
+        // Ask for the cinema-mode pre-roll now: the queue resolution below takes
+        // long enough for the answer to arrive, and the start never waits for it.
+        context.items.prefetchIntros(items[options.startIndex || 0]);
 
         // Prepare the list of items
         items = await traceOperation(startupTraceId, 'translate-items', () => context.items.translateItemsForPlayback(items, options));
