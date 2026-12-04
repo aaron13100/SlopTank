@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-02-14, 2026-02-20, 2026-03-12, 2026-07-18, 2026-07-24, 2026-07-31, 2026-08-01, 2026-09-08, 2026-09-09, 2026-09-14, 2026-09-15, 2026-09-21, 2026-09-26, 2026-10-06, 2026-11-15.
+// SlopTank modification notice: added or changed by SlopTank on 2026-02-14, 2026-02-20, 2026-03-12, 2026-07-18, 2026-07-24, 2026-07-31, 2026-08-01, 2026-09-08, 2026-09-09, 2026-09-14, 2026-09-15, 2026-09-21, 2026-09-26, 2026-10-06, 2026-11-15, 2026-12-04.
 import { BaseItemKind } from '@jellyfin/sdk/lib/generated-client/models/base-item-kind';
 import { getLibraryApi } from '@jellyfin/sdk/lib/utils/api/library-api';
 
@@ -12,7 +12,7 @@ import dom from '../utils/dom';
 import globalize from '../lib/globalize';
 import { ServerConnections } from 'lib/jellyfin-apiclient';
 import actionsheet from './actionSheet/actionSheet';
-import { copyItemLink } from './itemLinkSharing';
+import { copyItemLink, shareItemLink } from './itemLinkSharing';
 import { appHost } from './apphost';
 import { appRouter } from './router/appRouter';
 import itemHelper, { canEditPlaylist } from './itemHelper';
@@ -475,9 +475,9 @@ function executeCommand(item, id, options) {
                 // as changed, so the calling view refreshes its cards without
                 // a reload; failure keeps the card as it was and says why.
                 const adding = id === 'addtowatchlist';
-                const watchlistCall = adding
-                    ? addToWatchlist(apiClient, options.user.Id, itemId)
-                    : removeFromWatchlist(apiClient, options.user.Id, itemId);
+                const watchlistCall = adding ?
+                    addToWatchlist(apiClient, options.user.Id, itemId) :
+                    removeFromWatchlist(apiClient, options.user.Id, itemId);
                 watchlistCall.then(getResolveFunction(resolve, id, true), error => {
                     deleteErrorSuffix(error).then(suffix => {
                         toast(globalize.translate(
@@ -709,24 +709,8 @@ function executeCommand(item, id, options) {
                 deleteItem(apiClient, item).then(getResolveFunction(resolve, id, true, true, itemId), getResolveFunction(resolve, id));
                 break;
             case 'share':
-                // The native Share sheet publishes exactly the URL the copy
-                // commands do, so a shared link is never weaker than a copied
-                // one (docs/internal/permalink-url-design.md section 5).
-                publishItemLink(apiClient, api, item, 'info').then(link => {
-                    if (link.status === 'unavailable') {
-                        toast(globalize.translate('PermalinkResolveError', link.reason));
-                        return;
-                    }
-
-                    navigator.share({
-                        title: item.Name,
-                        text: item.Overview,
-                        url: link.url
-                    });
-                }).catch(error => {
-                    console.error('[itemContextMenu] share failed:', error);
-                    toast(globalize.translate('PermalinkResolveError', String(error)));
-                });
+                shareItemLink(apiClient, api, item);
+                getResolveFunction(resolve, id)();
                 break;
             case 'copy-link':
                 copyItemLink(apiClient, api, item, 'info', 'CopyLink');
