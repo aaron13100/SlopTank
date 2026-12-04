@@ -1,9 +1,10 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-10-07, 2026-11-15.
+// SlopTank modification notice: added or changed by SlopTank on 2026-10-07, 2026-11-15, 2026-12-04.
 /**
- * Up Next prompt timing (c189).
+ * Up Next prompt timing (c189, c331).
  *
  * The prompt must fire at the server-computed episode content-end boundary
- * (terminal Outro start, else MaxResumePct of runtime) when one is available:
+ * when one is supplied, which happens only for a detected credits start
+ * (terminal Outro; c331 withholds the RuntimePercentage watched threshold):
  * that boundary is authoritative, so the fixed 30/35/40-second timing and the
  * 10-minute floor do not apply in that branch. Sparse updates or a seek may
  * cross the former 20-seconds-remaining threshold before the next observation.
@@ -34,6 +35,7 @@ import * as userSettings from 'scripts/settings/userSettings';
 // Preload the real dialog module so the dynamic import in showComingUpNext
 // resolves from cache; see the module comment above.
 import '../../../components/upnextdialog/upnextdialog';
+import { createEpisodeContentEndRequestTracker, fetchEpisodeContentEnd } from './episodeContentEnd';
 import { createUpNextControl } from './upNextControl';
 
 const RUNTIME_TICKS = 45 * TICKS_PER_MINUTE;
@@ -184,5 +186,62 @@ describe('showComingUpNextIfNeeded legacy fixed timing', () => {
             player, episode, RUNTIME_TICKS - 34 * TICKS_PER_SECOND, RUNTIME_TICKS, undefined);
         await settleUntil(insideWindow.promptShown, SETTLED_BUDGET_MS);
         expect(insideWindow.promptShown()).toBe(true);
+    }, 30_000);
+});
+
+/**
+ * c331: the EpisodeContentEnd answer flows through the real fetch, the real
+ * request tracker and the real control, the same path video/index.js takes
+ * (fetch result ContentEndTicks into setBoundaryTicks, getBoundaryTicks into
+ * showComingUpNextIfNeeded). Only the apiClient is a stand-in.
+ */
+describe('Up Next timing from the EpisodeContentEnd answer (c331)', () => {
+    /** A 53-minute episode: its fixed window opens 40 seconds before the end, at 3140 s. */
+    const runtimeTicks = 3180 * TICKS_PER_SECOND;
+
+    async function boundaryFrom(answer: Promise<unknown>) {
+        const apiClient = {
+            getUrl: (url: string) => `http://localhost/${url}`,
+            ajax: () => answer
+        };
+        const tracker = createEpisodeContentEndRequestTracker();
+        const request = tracker.begin({ Type: 'Episode', ServerId: 'server-1', Id: episode.Id }, 'play-session-1');
+        const result = await fetchEpisodeContentEnd(apiClient, episode.Id);
+        tracker.setBoundaryTicks(request!, result?.ContentEndTicks);
+        return tracker.getBoundaryTicks();
+    }
+
+    async function expectPromptAt(boundary: number | null, seconds: number, shown: boolean) {
+        const { upNext, promptShown, nextItemRequests } = createUpNext();
+        upNext.showComingUpNextIfNeeded(player, episode, seconds * TICKS_PER_SECOND, runtimeTicks, boundary);
+        await settleUntil(promptShown, SETTLED_BUDGET_MS);
+        expect(promptShown()).toBe(shown);
+        expect(nextItemRequests()).toBe(shown ? 1 : 0);
+    }
+
+    it('does not prompt at 2900 s for a RuntimePercentage answer at 90 percent, and prompts at 3141 s', async () => {
+        const boundary = await boundaryFrom(Promise.resolve({
+            ContentEndTicks: 2862 * TICKS_PER_SECOND, Source: 'RuntimePercentage'
+        }));
+
+        await expectPromptAt(boundary, 2900, false);
+        await expectPromptAt(boundary, 3141, true);
+    }, 30_000);
+
+    it('prompts at 2920 s for a TerminalOutro answer at 2920 s', async () => {
+        const boundary = await boundaryFrom(Promise.resolve({
+            ContentEndTicks: 2920 * TICKS_PER_SECOND, Source: 'TerminalOutro'
+        }));
+
+        await expectPromptAt(boundary, 2919, false);
+        await expectPromptAt(boundary, 2920, true);
+    }, 30_000);
+
+    it('uses the fixed end window when the fetch fails', async () => {
+        const boundary = await boundaryFrom(Promise.reject(new Error('network error')));
+
+        expect(boundary).toBeNull();
+        await expectPromptAt(boundary, 3139, false);
+        await expectPromptAt(boundary, 3141, true);
     }, 30_000);
 });

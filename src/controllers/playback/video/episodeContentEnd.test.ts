@@ -1,10 +1,12 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-10-07, 2026-11-15.
+// SlopTank modification notice: added or changed by SlopTank on 2026-10-07, 2026-11-15, 2026-12-04.
 /**
- * EpisodeContentEnd boundary fetch (c189).
+ * EpisodeContentEnd boundary fetch (c189, c331).
  *
- * The Up Next prompt consumes the server-computed episode content-end
- * boundary (terminal Outro start, else MaxResumePct of runtime) from
- * GET /MediaSegments/{itemId}/EpisodeContentEnd. The fetch must never break
+ * The Up Next prompt consumes the server's episode content-end answer from
+ * GET /MediaSegments/{itemId}/EpisodeContentEnd, but only a detected credits
+ * start (Source TerminalOutro) is a boundary for it. The server's
+ * RuntimePercentage fallback is a "count as watched" threshold, so the fetch
+ * keeps its Source and withholds its ticks (c331). The fetch must never break
  * playback: any failure (legacy server without the endpoint, offline client,
  * non-episode item answering 404) resolves to null so callers keep their
  * defensive default timing. The apiClient is the real DI seam here
@@ -53,6 +55,18 @@ describe('fetchEpisodeContentEnd', () => {
             type: 'GET'
         });
         expect(result).toEqual({ ContentEndTicks: 1_620_000_000_00, Source: 'TerminalOutro' });
+    });
+
+    it('withholds a RuntimePercentage boundary and keeps its Source (c331)', async () => {
+        // 90 percent of a 3180-second episode: a watched threshold, not credits.
+        const apiClient = recordedApiClient(Promise.resolve({
+            ItemId: 'episode-1',
+            ContentEndTicks: 2862 * 10_000_000,
+            Source: 'RuntimePercentage'
+        }));
+
+        await expect(fetchEpisodeContentEnd(apiClient, 'episode-1'))
+            .resolves.toEqual({ ContentEndTicks: null, Source: 'RuntimePercentage' });
     });
 
     it('resolves null when the server answers 404 (item is not an Episode)', async () => {
