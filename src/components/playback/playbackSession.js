@@ -1,12 +1,14 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-09-24, 2026-10-13, 2026-10-16, 2026-11-01, 2026-11-03, 2026-11-15.
+// SlopTank modification notice: added or changed by SlopTank on 2026-09-24, 2026-10-13, 2026-10-16, 2026-11-01, 2026-11-03, 2026-11-15, 2026-12-04.
 /**
  * Owns a play request end to end: resolve the items to play, prepend intros,
  * run pre-play interceptors, settle the streaming bitrate, then hand the
- * item off to the launcher to start it on a player.
+ * item off to the launcher to start it on a player. A lone episode starts
+ * before its series' episodes arrive; they are put around it in the play
+ * queue once it has started and they have arrived.
  *
  * Reads from the shared PlaybackContext: context.manager (the
  * PlaybackManager instance, for _currentPlayer / _playQueueManager),
- * context.items (getItemsForPlayback, translateItemsForPlayback,
+ * context.items (getItemsForPlayback, resolvePlaybackStart,
  * getAdditionalParts, getIntros), context.registry (getPlayer,
  * removeCurrentPlayer), context.streams (getSavedMaxStreamingBitrate),
  * context.launcher (playAfterBitrateDetect),
@@ -81,6 +83,9 @@ function traceOperation(attemptId, stage, operation) {
  */
 export function createPlaybackSession(context) {
     const { manager } = context;
+    // Counts play() calls, so a series list arriving after a newer play
+    // started is not put into that play's queue.
+    let latestPlayRequest = 0;
 
     function playOther(items, options) {
         const playStartIndex = options.startIndex || 0;
@@ -93,7 +98,48 @@ export function createPlaybackSession(context) {
         return player.play(options);
     }
 
-    function playWithIntros(items, options) {
+    /**
+     * Puts a lone episode's series list around it in the play queue once both
+     * have happened: the episode has started (so the queue holds it) and the
+     * list has arrived. The episodes before it go in front, the rest behind
+     * it, each with its additional parts, as if the list had been there at the
+     * start. The started episode keeps its place, object and sources and gains
+     * the list's fields (chapters, trickplay). Nothing changes when the list
+     * could not be loaded, a newer play has started, or the episode has left
+     * the queue.
+     *
+     * @param {{items: Promise<(Array<object>|null)>, playRequest: number}} queue
+     * The arriving series list and the play() call it belongs to.
+     * @param {Array<object>} startedItems The started episode and its additional parts.
+     */
+    async function surroundWithQueue(queue, startedItems) {
+        const series = await queue.items;
+        if (!series || queue.playRequest !== latestPlayRequest) return;
+
+        const started = startedItems[0];
+        const index = series.findIndex(item => item.Id === started.Id);
+        if (index === -1) {
+            console.warn(`[playbackmanager] the series list for ${started.Id} does not include it; it plays on its own`);
+            return;
+        }
+
+        const [before, after] = await Promise.all([
+            context.items.getAdditionalParts(series.slice(0, index)),
+            context.items.getAdditionalParts(series.slice(index + 1))
+        ]);
+        if (queue.playRequest !== latestPlayRequest) return;
+
+        const lastStarted = startedItems[startedItems.length - 1];
+        if (!manager._playQueueManager.insertAround(started.PlaylistItemId, lastStarted.PlaylistItemId, before.flat(), after.flat())) return;
+
+        Object.assign(started, series[index]);
+        if (manager._currentPlayer) {
+            Events.trigger(manager._currentPlayer, 'playlistitemadd');
+        }
+    }
+
+    function playWithIntros(items, options, queue = null) {
+        const startedItems = items;
         let playStartIndex = options.startIndex || 0;
         let firstItem = items[playStartIndex];
 
@@ -150,6 +196,12 @@ export function createPlaybackSession(context) {
 
                 setPlaylistState(items[playStartIndex].PlaylistItemId, playStartIndex);
                 loading.hide();
+
+                if (queue) {
+                    surroundWithQueue(queue, startedItems).catch(error => {
+                        console.warn('[playbackmanager] the series episodes could not be added to the queue; the episode plays on its own:', error);
+                    });
+                }
             });
         });
     }
@@ -285,6 +337,7 @@ export function createPlaybackSession(context) {
     }
 
     async function play(options) {
+        const playRequest = ++latestPlayRequest;
         normalizePlayOptions(options);
 
         if (!options.startupTraceId && isVideoStartup(options)) {
@@ -331,14 +384,15 @@ export function createPlaybackSession(context) {
             }))).Items;
         }
 
-        // Ask for the cinema-mode pre-roll now: the queue resolution below takes
-        // long enough for the answer to arrive, and the start never waits for it.
+        // Ask for the cinema-mode pre-roll now, so its answer is on the way
+        // while the items to start are resolved; the start never waits for it.
         context.items.prefetchIntros(items[options.startIndex || 0]);
 
-        // Prepare the list of items
-        items = await traceOperation(startupTraceId, 'translate-items', () => context.items.translateItemsForPlayback(items, options));
+        // Prepare the list of items. A lone episode comes back as itself, with
+        // its series list still arriving in start.queue.
+        const start = await traceOperation(startupTraceId, 'translate-items', () => context.items.resolvePlaybackStart(items, options));
         // Add any additional parts for movies or episodes
-        items = await traceOperation(startupTraceId, 'additional-parts', () => context.items.getAdditionalParts(items));
+        items = await traceOperation(startupTraceId, 'additional-parts', () => context.items.getAdditionalParts(start.items));
         // Adjust the start index for additional parts added to the queue
         if (options.startIndex) {
             let adjustedStartIndex = 0;
@@ -351,7 +405,7 @@ export function createPlaybackSession(context) {
         // getAdditionalParts returns an array of arrays of items, so flatten it
         items = items.flat();
 
-        return playWithIntros(items, options);
+        return playWithIntros(items, options, start.queue && { items: start.queue, playRequest });
     }
 
     return {

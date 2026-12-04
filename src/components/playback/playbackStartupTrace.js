@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-10-13, 2026-10-16, 2026-11-15, 2026-11-29, 2026-12-02.
+// SlopTank modification notice: added or changed by SlopTank on 2026-10-13, 2026-10-16, 2026-11-15, 2026-11-29, 2026-12-02, 2026-12-03.
 /**
  * Owns the bounded, reload-surviving video-startup trace, its session storage,
  * and its authenticated Jellyfin client-log upload boundary.

@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-07-18, 2026-07-19, 2026-07-22, 2026-07-23, 2026-07-24, 2026-07-28, 2026-08-01, 2026-08-03, 2026-08-09, 2026-08-11, 2026-08-28, 2026-09-08, 2026-09-09, 2026-09-23, 2026-09-24, 2026-09-29, 2026-10-07, 2026-10-13, 2026-10-16, 2026-11-01, 2026-11-15.
+// SlopTank modification notice: added or changed by SlopTank on 2026-07-18, 2026-07-19, 2026-07-22, 2026-07-23, 2026-07-24, 2026-07-28, 2026-08-01, 2026-08-03, 2026-08-09, 2026-08-11, 2026-08-28, 2026-09-08, 2026-09-09, 2026-09-23, 2026-09-24, 2026-09-29, 2026-10-07, 2026-10-13, 2026-10-16, 2026-11-01, 2026-11-15, 2026-12-04.
 /**
  * Video OSD controller: the composition root for the video playback page.
  *
@@ -268,7 +268,10 @@ export default function (view) {
         }
     }
 
-    function onMediaStreamsChanged() {
+    // The same playback changed under the OSD: its media streams, or its play
+    // queue (a lone episode's series arriving after it started brings the
+    // next and previous buttons and the episode's chapters).
+    function refreshFromPlayerState() {
         const player = this;
         const state = playbackManager.getPlayerState(player);
         onStateChanged.call(player, {
@@ -356,7 +359,8 @@ export default function (view) {
         Events.on(player, 'videoready', onVideoReady);
         Events.on(player, 'timeupdate', onTimeUpdate);
         Events.on(player, 'fullscreenchange', onFullscreenChanged);
-        Events.on(player, 'mediastreamschange', onMediaStreamsChanged);
+        Events.on(player, 'mediastreamschange', refreshFromPlayerState);
+        Events.on(player, 'playlistitemadd', refreshFromPlayerState);
         Events.on(player, 'beginFetch', onBeginFetch);
         Events.on(player, 'endFetch', onEndFetch);
         upNextControl.reset();
@@ -393,7 +397,8 @@ export default function (view) {
             Events.off(player, 'videoready', onVideoReady);
             Events.off(player, 'timeupdate', onTimeUpdate);
             Events.off(player, 'fullscreenchange', onFullscreenChanged);
-            Events.off(player, 'mediastreamschange', onMediaStreamsChanged);
+            Events.off(player, 'mediastreamschange', refreshFromPlayerState);
+            Events.off(player, 'playlistitemadd', refreshFromPlayerState);
             currentPlayer = null;
         }
     }

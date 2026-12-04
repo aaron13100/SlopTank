@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-07-18, 2026-07-19, 2026-07-23, 2026-09-08, 2026-09-09.
+// SlopTank modification notice: added or changed by SlopTank on 2026-07-18, 2026-07-19, 2026-07-23, 2026-09-08, 2026-09-09, 2026-12-04.
 import browser from '../../scripts/browser';
 import loading from '../../components/loading/loading';
 import { playbackManager } from '../../components/playback/playbackmanager';
@@ -91,12 +91,12 @@ function createMediaElement(instance, options) {
                 }
 
                 if (options.fullscreen && playerDlg.animate && !browser.slow) {
-                    zoomIn(playerDlg, 1).onfinish = function () {
-                        resolve(videoElement);
-                    };
-                } else {
-                    resolve(videoElement);
+                    // The trailer loads while the zoom-in plays; waiting for the
+                    // animation to finish held every start back by its 240 ms, and
+                    // for as long as a busy or hidden page delays the finish (c347).
+                    zoomIn(playerDlg, 1);
                 }
+                resolve(videoElement);
             });
         } else {
             // we need to hide scrollbar when starting playback from page with animated background

@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-03-12, 2026-07-18, 2026-07-19, 2026-07-22, 2026-07-23, 2026-07-24, 2026-07-25, 2026-07-26, 2026-07-31, 2026-08-09, 2026-08-29, 2026-09-08, 2026-09-09, 2026-09-27, 2026-09-30, 2026-10-01, 2026-10-07, 2026-10-08, 2026-10-13, 2026-10-16, 2026-11-01, 2026-11-05, 2026-11-15, 2026-11-29.
+// SlopTank modification notice: added or changed by SlopTank on 2026-03-12, 2026-07-18, 2026-07-19, 2026-07-22, 2026-07-23, 2026-07-24, 2026-07-25, 2026-07-26, 2026-07-31, 2026-08-09, 2026-08-29, 2026-09-08, 2026-09-09, 2026-09-27, 2026-09-30, 2026-10-01, 2026-10-07, 2026-10-08, 2026-10-13, 2026-10-16, 2026-11-01, 2026-11-05, 2026-11-15, 2026-11-29, 2026-12-04.
 import { fetchWithTimeout } from 'utils/fetch';
 import DOMPurify from 'dompurify';
 import debounce from 'lodash-es/debounce';
@@ -20,7 +20,6 @@ import browser from '../../scripts/browser';
 import appSettings from '../../scripts/settings/appSettings';
 import { appHost } from '../../components/apphost';
 import loading from '../../components/loading/loading';
-import dom from '../../utils/dom';
 import { playbackManager } from '../../components/playback/playbackmanager';
 import { appRouter } from '../../components/router/appRouter';
 import {
@@ -247,14 +246,14 @@ function getTargetFps(referenceFrameRate) {
     return 24;
 }
 
+/**
+ * Plays the player's zoom-in. It is decoration only: the stream loads while it
+ * plays, so nothing waits for it to end.
+ * @param {HTMLElement} elem The player container.
+ */
 function zoomIn(elem) {
-    return new Promise(resolve => {
-        const duration = 240;
-        elem.style.animation = `htmlvideoplayer-zoomin ${duration}ms ease-in normal`;
-        dom.addEventListener(elem, dom.whichAnimationEvent(), resolve, {
-            once: true
-        });
-    });
+    const duration = 240;
+    elem.style.animation = `htmlvideoplayer-zoomin ${duration}ms ease-in normal`;
 }
 
 function normalizeTrackEventText(text, useHtml) {
@@ -835,9 +834,9 @@ export class HtmlVideoPlayer {
         message.className = 'videoPlayerConnectionLost';
         const label = document.createElement('span');
         label.setAttribute('role', 'alert');
-        const cause = mediaErrorCode
-            ? globalize.translate('PlaybackMediaErrorCode', mediaErrorCode)
-            : globalize.translate('PlaybackNoDataForSeconds', Math.round(stallDurationMs / 1000));
+        const cause = mediaErrorCode ?
+            globalize.translate('PlaybackMediaErrorCode', mediaErrorCode) :
+            globalize.translate('PlaybackNoDataForSeconds', Math.round(stallDurationMs / 1000));
         label.textContent = `${globalize.translate('PlaybackConnectionLost')} (${cause})`;
 
         const button = document.createElement('button', { is: 'emby-button' });
@@ -3057,9 +3056,11 @@ export class HtmlVideoPlayer {
 
                     // don't animate on smart tv's, too slow
                     if (!browser.slow && browser.supportsCssAnimation()) {
-                        return zoomIn(playerDlg).then(function () {
-                            return videoElement;
-                        });
+                        // The element goes back at once so the stream loads while the
+                        // zoom-in plays; waiting for the animation's end held every
+                        // fullscreen start back by its 240 ms and more on a busy
+                        // renderer (c347).
+                        zoomIn(playerDlg);
                     }
                 }
 

@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-07-23, 2026-08-03, 2026-09-09, 2026-09-15, 2026-09-24, 2026-09-27, 2026-11-15.
+// SlopTank modification notice: added or changed by SlopTank on 2026-07-23, 2026-08-03, 2026-09-09, 2026-09-15, 2026-09-24, 2026-09-27, 2026-11-15, 2026-12-04.
 import { createMemoryHistory } from 'history';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -354,6 +354,27 @@ describe('playbackManager trailer playback', () => {
         expect(constructedVideoIds()).toEqual(['deadvid1']);
         expect(playbackStarts).toHaveLength(0);
         await dismissAlert();
+    });
+
+    it('starts the trailer while its zoom-in is still playing', async () => {
+        // jsdom has no Web Animations API; browsers do. These animations never
+        // finish, as on a starved renderer or in a hidden tab, so a start that
+        // waits for the zoom-in to finish never reaches YouTube.
+        const animations = [];
+        HTMLElement.prototype.animate = function (keyframes, timing) {
+            const animation = { keyframes, timing, onfinish: null };
+            animations.push(animation);
+            return animation;
+        };
+        try {
+            void playbackManager.playTrailers(movieWithTrailers(['goodvid1']));
+            await waitFor(() => playbackStarts.length === 1);
+        } finally {
+            delete HTMLElement.prototype.animate;
+        }
+
+        expect(animations, 'the zoom-in still plays').toHaveLength(1);
+        expect(constructedVideoIds()).toEqual(['goodvid1']);
     });
 
     it('hands the control surface to YouTube instead of the app OSD', async () => {
