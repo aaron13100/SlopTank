@@ -1,5 +1,6 @@
 // SlopTank modification notice: added or changed by SlopTank on 2026-12-04.
 import { randomInt } from '../../utils/number.ts';
+import { PlaybackManagerError, PlaybackManagerErrorCode } from './playbackManagerError';
 
 let currentId = 0;
 function addUniquePlaylistItemId(item) {
@@ -19,30 +20,64 @@ function findPlaylistIndex(playlistItemId, list) {
     return -1;
 }
 
+/**
+ * Puts a shuffled queue back in the order it had before shuffling. Only the
+ * entries the queue holds now come back; an entry the recorded order does not
+ * know (one queued while shuffled) goes after the rest, in play order.
+ *
+ * @param {Array<object>} playlist - The queue in play order.
+ * @param {Array<string>} unshuffledOrder - PlaylistItemIds in their order before shuffling.
+ * @returns {Array<object>} A new array of the queue's entries in unshuffled order.
+ */
+function unshuffle(playlist, unshuffledOrder) {
+    const position = new Map(unshuffledOrder.map((playlistItemId, index) => [playlistItemId, index]));
+    const positionOf = item => position.get(item.PlaylistItemId) ?? position.size;
+
+    return playlist.slice(0).sort((a, b) => positionOf(a) - positionOf(b));
+}
+
+/**
+ * The local play queue. `_playlist`, the queue in play order, is the only
+ * list of what the queue holds. While the queue is shuffled,
+ * `_unshuffledOrder` records the PlaylistItemIds in their order before
+ * shuffling; it only orders, so turning shuffle off can neither lose an entry
+ * the queue holds nor bring back one that left it. Shuffle is on exactly
+ * while that order exists.
+ */
 class PlayQueueManager {
     constructor() {
-        this._sortedPlaylist = [];
         this._playlist = [];
+        this._unshuffledOrder = null;
         this._repeatMode = 'RepeatNone';
-        this._shuffleMode = 'Sorted';
     }
 
     getPlaylist() {
         return this._playlist.slice(0);
     }
 
+    /**
+     * Replaces the queue with a new title's items. The new queue plays in the
+     * order given, so shuffle and repeat start off, which is what the player
+     * controls show once it starts.
+     *
+     * @param {Array<object>} items - The new queue, in play order.
+     */
     setPlaylist(items) {
         items = items.slice(0);
-
-        for (let i = 0, length = items.length; i < length; i++) {
-            addUniquePlaylistItemId(items[i]);
-        }
+        items.forEach(addUniquePlaylistItemId);
 
         this._currentPlaylistItemId = null;
         this._playlist = items;
+        this._unshuffledOrder = null;
         this._repeatMode = 'RepeatNone';
     }
 
+    /**
+     * Adds items to the end of the queue. While shuffled they are not in the
+     * unshuffled order, so turning shuffle off keeps them at the end.
+     *
+     * @param {Array<object>} items - The items to add.
+     */
     queue(items) {
         for (let i = 0, length = items.length; i < length; i++) {
             addUniquePlaylistItemId(items[i]);
@@ -51,30 +86,34 @@ class PlayQueueManager {
         }
     }
 
+    /**
+     * Shuffles everything but the current entry, which moves to the front.
+     * The order to restore is the one from before the first shuffle, so
+     * shuffling a shuffled queue again keeps it.
+     */
     shufflePlaylist() {
-        this._sortedPlaylist = [];
-        for (const item of this._playlist) {
-            this._sortedPlaylist.push(item);
+        if (!this._unshuffledOrder) {
+            this._unshuffledOrder = this._playlist.map(item => item.PlaylistItemId);
         }
-        const currentPlaylistItem = this._playlist.splice(this.getCurrentPlaylistIndex(), 1)[0];
 
-        for (let i = this._playlist.length - 1; i > 0; i--) {
+        const rest = this._playlist.slice(0);
+        const currentIndex = this.getCurrentPlaylistIndex();
+        const current = currentIndex === -1 ? [] : rest.splice(currentIndex, 1);
+
+        for (let i = rest.length - 1; i > 0; i--) {
             const j = randomInt(0, i - 1);
-            const temp = this._playlist[i];
-            this._playlist[i] = this._playlist[j];
-            this._playlist[j] = temp;
+            const temp = rest[i];
+            rest[i] = rest[j];
+            rest[j] = temp;
         }
-        this._playlist.unshift(currentPlaylistItem);
-        this._shuffleMode = 'Shuffle';
+        this._playlist = current.concat(rest);
     }
 
     sortShuffledPlaylist() {
-        this._playlist = [];
-        for (const item of this._sortedPlaylist) {
-            this._playlist.push(item);
+        if (this._unshuffledOrder) {
+            this._playlist = unshuffle(this._playlist, this._unshuffledOrder);
         }
-        this._sortedPlaylist = [];
-        this._shuffleMode = 'Sorted';
+        this._unshuffledOrder = null;
     }
 
     /**
@@ -91,8 +130,8 @@ class PlayQueueManager {
      * @returns {boolean} False when the run is no longer in the queue, so nothing changed.
      */
     insertAround(firstPlaylistItemId, lastPlaylistItemId, before, after) {
-        const shuffled = this._shuffleMode === 'Shuffle';
-        const playOrder = shuffled ? this._sortedPlaylist : this._playlist;
+        const shuffled = this._unshuffledOrder !== null;
+        const playOrder = shuffled ? unshuffle(this._playlist, this._unshuffledOrder) : this._playlist;
         const first = findPlaylistIndex(firstPlaylistItemId, playOrder);
         const last = findPlaylistIndex(lastPlaylistItemId, playOrder);
 
@@ -101,46 +140,47 @@ class PlayQueueManager {
         }
 
         const added = before.concat(after);
-        for (const item of added) {
-            addUniquePlaylistItemId(item);
-        }
+        added.forEach(addUniquePlaylistItemId);
 
         arrayInsertAt(playOrder, last + 1, after);
         arrayInsertAt(playOrder, first, before);
 
         if (shuffled) {
-            // shufflePlaylist rebuilds the unshuffled order from the shuffled
-            // one, so keep the one just extended.
             this._playlist = this._playlist.concat(added);
+            this._unshuffledOrder = playOrder.map(item => item.PlaylistItemId);
             this.shufflePlaylist();
-            this._sortedPlaylist = playOrder;
         }
 
         return true;
     }
 
+    /**
+     * Empties the queue, keeping the current entry unless asked not to.
+     *
+     * @param {boolean} [clearCurrentItem=false] - Remove the current entry too.
+     */
     clearPlaylist(clearCurrentItem = false) {
-        const currentPlaylistItem = this._playlist.splice(this.getCurrentPlaylistIndex(), 1)[0];
-        this._playlist = [];
-        if (!clearCurrentItem) {
-            this._playlist.push(currentPlaylistItem);
-        }
+        const currentPlaylistItem = this.getCurrentItem();
+        this._playlist = currentPlaylistItem && !clearCurrentItem ? [currentPlaylistItem] : [];
     }
 
+    /**
+     * Puts items right after the current entry (at the end when nothing is
+     * current). While shuffled they also go right after it in the unshuffled
+     * order, so they still play next once shuffle is off.
+     *
+     * @param {Array<object>} items - The items to play next.
+     */
     queueNext(items) {
-        for (let i = 0, length = items.length; i < length; i++) {
-            addUniquePlaylistItemId(items[i]);
+        items.forEach(addUniquePlaylistItemId);
+
+        const currentIndex = this.getCurrentPlaylistIndex();
+        arrayInsertAt(this._playlist, currentIndex === -1 ? this._playlist.length : currentIndex + 1, items);
+
+        const unshuffledIndex = this._unshuffledOrder ? this._unshuffledOrder.indexOf(this.getCurrentPlaylistItemId()) : -1;
+        if (unshuffledIndex !== -1) {
+            arrayInsertAt(this._unshuffledOrder, unshuffledIndex + 1, items.map(item => item.PlaylistItemId));
         }
-
-        let currentIndex = this.getCurrentPlaylistIndex();
-
-        if (currentIndex === -1) {
-            currentIndex = this._playlist.length;
-        } else {
-            currentIndex++;
-        }
-
-        arrayInsertAt(this._playlist, currentIndex, items);
     }
 
     getCurrentPlaylistIndex() {
@@ -179,10 +219,6 @@ class PlayQueueManager {
         const currentPlaylistItemId = this.getCurrentPlaylistItemId();
         const isCurrentIndex = playlistItemIds.indexOf(currentPlaylistItemId) !== -1;
 
-        this._sortedPlaylist = this._sortedPlaylist.filter(function (item) {
-            return !playlistItemIds.includes(item.PlaylistItemId);
-        });
-
         this._playlist = this._playlist.filter(function (item) {
             return !playlistItemIds.includes(item.PlaylistItemId);
         });
@@ -195,14 +231,7 @@ class PlayQueueManager {
 
     movePlaylistItem(playlistItemId, newIndex) {
         const playlist = this.getPlaylist();
-
-        let oldIndex;
-        for (let i = 0, length = playlist.length; i < length; i++) {
-            if (playlist[i].PlaylistItemId === playlistItemId) {
-                oldIndex = i;
-                break;
-            }
-        }
+        const oldIndex = findPlaylistIndex(playlistItemId, playlist);
 
         if (oldIndex === -1 || oldIndex === newIndex) {
             return {
@@ -211,7 +240,7 @@ class PlayQueueManager {
         }
 
         if (newIndex >= playlist.length) {
-            throw new Error('newIndex out of bounds');
+            throw new PlaybackManagerError(PlaybackManagerErrorCode.PlaylistIndexOutOfRange, 'newIndex out of bounds');
         }
 
         moveInArray(playlist, oldIndex, newIndex);
@@ -226,11 +255,10 @@ class PlayQueueManager {
     }
 
     reset() {
-        this._sortedPlaylist = [];
         this._playlist = [];
+        this._unshuffledOrder = null;
         this._currentPlaylistItemId = null;
         this._repeatMode = 'RepeatNone';
-        this._shuffleMode = 'Sorted';
     }
 
     setRepeatMode(value) {
@@ -260,20 +288,11 @@ class PlayQueueManager {
     }
 
     toggleShuffleMode() {
-        switch (this._shuffleMode) {
-            case 'Shuffle':
-                this.setShuffleMode('Sorted');
-                break;
-            case 'Sorted':
-                this.setShuffleMode('Shuffle');
-                break;
-            default:
-                throw new TypeError('current value for shufflequeue is invalid');
-        }
+        this.setShuffleMode(this.getShuffleMode() === 'Shuffle' ? 'Sorted' : 'Shuffle');
     }
 
     getShuffleMode() {
-        return this._shuffleMode;
+        return this._unshuffledOrder ? 'Shuffle' : 'Sorted';
     }
 
     getNextItemInfo() {
