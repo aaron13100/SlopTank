@@ -1,3 +1,4 @@
+// SlopTank modification notice: added or changed by SlopTank on 2026-12-04.
 import { randomInt } from '../../utils/number.ts';
 
 let currentId = 0;
@@ -74,6 +75,48 @@ class PlayQueueManager {
         }
         this._sortedPlaylist = [];
         this._shuffleMode = 'Sorted';
+    }
+
+    /**
+     * Puts items in front of and behind a run of consecutive queue entries, in
+     * play order, for a queue whose rest arrives after its first entry started.
+     * The current entry stays current. When the queue is shuffled the new
+     * items go into the unshuffled order at the run and are shuffled in with
+     * everything after the current entry, as turning shuffle on would.
+     *
+     * @param {string} firstPlaylistItemId - The run's first entry.
+     * @param {string} lastPlaylistItemId - The run's last entry (the first one again for a run of one).
+     * @param {Array<object>} before - Items to put in front of the run.
+     * @param {Array<object>} after - Items to put behind the run.
+     * @returns {boolean} False when the run is no longer in the queue, so nothing changed.
+     */
+    insertAround(firstPlaylistItemId, lastPlaylistItemId, before, after) {
+        const shuffled = this._shuffleMode === 'Shuffle';
+        const playOrder = shuffled ? this._sortedPlaylist : this._playlist;
+        const first = findPlaylistIndex(firstPlaylistItemId, playOrder);
+        const last = findPlaylistIndex(lastPlaylistItemId, playOrder);
+
+        if (first === -1 || last < first) {
+            return false;
+        }
+
+        const added = before.concat(after);
+        for (const item of added) {
+            addUniquePlaylistItemId(item);
+        }
+
+        arrayInsertAt(playOrder, last + 1, after);
+        arrayInsertAt(playOrder, first, before);
+
+        if (shuffled) {
+            // shufflePlaylist rebuilds the unshuffled order from the shuffled
+            // one, so keep the one just extended.
+            this._playlist = this._playlist.concat(added);
+            this.shufflePlaylist();
+            this._sortedPlaylist = playOrder;
+        }
+
+        return true;
     }
 
     clearPlaylist(clearCurrentItem = false) {

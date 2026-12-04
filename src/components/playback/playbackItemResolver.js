@@ -1,16 +1,19 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-09-24, 2026-11-03, 2026-11-15, 2026-11-29.
+// SlopTank modification notice: added or changed by SlopTank on 2026-09-24, 2026-11-03, 2026-11-15, 2026-11-29, 2026-12-04.
 
 /**
  * Owns turning a play/queue request into the ordered list of items to play:
  * resolving a play/queue request (a single item, a folder, series, season,
  * episode, playlist, artist, genre, studio, person, photo album, ...) into
  * the concrete ordered list of items the play queue will contain, plus
- * fetching cinema-mode intros and additional video parts for an item.
+ * fetching cinema-mode intros and additional video parts for an item. A lone
+ * episode's series list is resolved alongside its start instead of before it
+ * (resolvePlaybackStart).
  *
  * Uses from the shared context:
  * - context.serverConnections: getApiClient, to reach the item's own server.
  * - context.registry: getPlayer, to check whether the active player supports
- *   progress tracking before resolving a single episode's follow-on episodes.
+ *   progress tracking before resolving a single episode's follow-on episodes,
+ *   and whether this client manages that player's queue.
  *
  * Created by the PlaybackManager facade (playbackmanager.js), which builds
  * the shared PlaybackContext and passes it to this factory as `context.items`.
@@ -27,6 +30,7 @@ import merge from 'lodash-es/merge';
 import { getItems } from '../../utils/jellyfin-apiclient/getItems.ts';
 import * as userSettings from '../../scripts/settings/userSettings';
 import { isServerItem } from './playbackMediaSource';
+import { enableLocalPlaylistManagement } from './playerRegistry';
 
 const UNLIMITED_ITEMS = -1;
 
@@ -35,7 +39,7 @@ const UNLIMITED_ITEMS = -1;
  *
  * @param {object} context - The shared PlaybackContext built by playbackmanager.js.
  * @returns {object} getItemsForPlayback, prefetchIntros, getIntros,
- * translateItemsForPlayback, getAdditionalParts.
+ * translateItemsForPlayback, resolvePlaybackStart, getAdditionalParts.
  */
 export function createPlaybackItemResolver(context) {
     function getItemsForPlayback(serverId, query) {
@@ -174,6 +178,56 @@ export function createPlaybackItemResolver(context) {
         } else {
             return items;
         }
+    }
+
+    /**
+     * Resolves what to start playing and, separately, the play queue around it.
+     *
+     * A lone episode on a player whose queue this client keeps starts as it
+     * is: the request for its series' episodes (up to 100) is sent now but not
+     * waited for, so the first frame waits only for PlaybackInfo and the
+     * stream. Every other request resolves its whole list first, as
+     * translateItemsForPlayback always has.
+     *
+     * @param {Array<object>} items - The requested items.
+     * @param {object} options - The play options. options.startIndex is set
+     * only when the whole list is resolved here.
+     * @returns {Promise<{items: Array<object>, queue: (Promise<(Array<object>|null)>|null)}>}
+     * items: the list to start from. queue: the full list the lone episode
+     * belongs in, still arriving, settling to null when it cannot be loaded;
+     * null when items already is the full list.
+     */
+    async function resolvePlaybackStart(items, options) {
+        if (!startsBeforeItsSeries(items, options)) {
+            return { items: await translateItemsForPlayback(items, options), queue: null };
+        }
+
+        // The copied options take the start index the series list reports;
+        // the start itself is the lone episode at index 0.
+        const queue = translateItemsForPlayback(items.slice(), { ...options }).catch(error => {
+            console.warn(`[playbackmanager] the episodes around ${items[0].Id} could not be loaded; it plays on its own:`, error);
+            return null;
+        });
+        return { items, queue };
+    }
+
+    function startsBeforeItsSeries(items, options) {
+        const firstItem = items[0];
+        if (firstItem?.Type !== BaseItemKind.Episode || !firstItem.SeriesId) return false;
+
+        const player = getSeriesPlayer(items, options);
+        return Boolean(player) && enableLocalPlaylistManagement(player);
+    }
+
+    /**
+     * The player a lone item will play on, when that player goes on to the
+     * episodes after it (it tracks progress); otherwise null.
+     */
+    function getSeriesPlayer(items, options) {
+        if (items.length !== 1) return null;
+
+        const player = context.registry.getPlayer(items[0], options);
+        return player.supportsProgress !== false ? player : null;
     }
 
     function sortItemsIfNeeded(items, options) {
@@ -396,7 +450,7 @@ export function createPlaybackItemResolver(context) {
     }
 
     function getEpisodePlaybackPromise(firstItem, options, items) {
-        if (items.length === 1 && context.registry.getPlayer(firstItem, options).supportsProgress !== false) {
+        if (getSeriesPlayer(items, options)) {
             return getEpisodes(firstItem, options);
         } else {
             return null;
@@ -469,6 +523,7 @@ export function createPlaybackItemResolver(context) {
         prefetchIntros,
         getIntros,
         translateItemsForPlayback,
+        resolvePlaybackStart,
         getAdditionalParts
     };
 }
