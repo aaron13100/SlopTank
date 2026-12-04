@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-10-06, 2026-11-15.
+// SlopTank modification notice: added or changed by SlopTank on 2026-10-06, 2026-11-15, 2026-12-04.
 /**
  * Real-browser coverage for the per-user watchlist ("My List", c188, upstream
  * feature request 576).
@@ -17,7 +17,7 @@ import type { APIRequestContext, Browser, Page } from '@playwright/test';
 import { expect, login, onScreenState, test } from './fixtures';
 
 const WATCHLIST_ADD_ICON = 'library_add';
-const WATCHLIST_REMOVE_ICON = 'library_remove';
+const WATCHLIST_REMOVE_ICON = 'bookmark_remove';
 const CARD_MENU_BUTTON_SELECTOR = '.cardOverlayButton[data-action="menu"]';
 
 function env(name: string): string {
