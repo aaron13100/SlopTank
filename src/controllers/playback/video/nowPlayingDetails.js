@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-09-24, 2026-11-15.
+// SlopTank modification notice: added or changed by SlopTank on 2026-09-24, 2026-11-15, 2026-12-04.
 /**
  * Owns the now-playing header text and item-bound buttons: title and
  * document title, secondary media info, the rating button, and the
@@ -148,12 +148,21 @@ export function createNowPlayingDetails(options) {
         }
     }
 
+    // Undoes everything update() shows, so nothing describes an item that is no
+    // longer playing.
     function clear() {
         updateRecordingButton(null);
         LibraryMenu.setTitle('');
         Events.trigger(document, EventType.VIDEO_TITLE_CHANGE, [ '' ]);
         view.querySelector('.osdTitle').innerHTML = '';
-        view.querySelector('.osdMediaInfo').innerHTML = '';
+
+        const secondaryMediaInfo = view.querySelector('.osdSecondaryMediaInfo');
+        secondaryMediaInfo.innerHTML = '';
+        secondaryMediaInfo.classList.add('hide');
+
+        const btnUserRating = view.querySelector('.btnUserRating');
+        btnUserRating.classList.add('hide');
+        btnUserRating.setItem(null);
     }
 
     function destroy() {
