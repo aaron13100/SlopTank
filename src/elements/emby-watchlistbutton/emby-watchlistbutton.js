@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-10-06, 2026-11-15, 2026-11-29.
+// SlopTank modification notice: added or changed by SlopTank on 2026-10-06, 2026-11-15, 2026-11-29, 2026-12-04.
 /**
  * The My List toggle for details pages and card menus.
  * The details controller supplies its item directly, including on permalink
@@ -32,7 +32,7 @@ function setState(button, inWatchlist) {
     if (icon) {
         icon.classList.toggle('bookmark', inWatchlist == null);
         icon.classList.toggle('library_add', inWatchlist === false);
-        icon.classList.toggle('library_remove', inWatchlist === true);
+        icon.classList.toggle('bookmark_remove', inWatchlist === true);
     }
 
     const stateLabel = inWatchlist ? 'RemoveFromMyList' : 'AddToMyList';

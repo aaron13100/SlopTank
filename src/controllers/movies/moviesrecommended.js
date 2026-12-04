@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-09-08, 2026-09-09.
+// SlopTank modification notice: added or changed by SlopTank on 2026-09-08, 2026-09-09, 2026-12-04.
 import escapeHtml from 'escape-html';
 
 import cardBuilder from 'components/cardbuilder/cardBuilder';
@@ -298,7 +298,7 @@ export default function (view, params) {
         }
 
         loadDynamicModule(() => import(`../movies/${depends}`),
-            '../movies/${depends}').then(({ default: ControllerFactory }) => {
+            `../movies/${depends}`).then(({ default: ControllerFactory }) => {
             let tabContent;
 
             if (index === suggestionsTabIndex) {

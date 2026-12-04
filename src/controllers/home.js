@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-09-08, 2026-09-09.
+// SlopTank modification notice: added or changed by SlopTank on 2026-09-08, 2026-09-09, 2026-12-04.
 import TabbedView from '../components/tabbedview/tabbedview';
 import globalize from '../lib/globalize';
 import '../elements/emby-tabs/emby-tabs';
@@ -52,7 +52,7 @@ class HomeView extends TabbedView {
 
         const instance = this;
         return loadDynamicModule(() => import(/* webpackChunkName: "[request]", webpackExclude: /(?:^|[\\/])(?:__tests__|__mocks__|__fixtures__|fixtures?|tests?|mocks?)(?:[\\/]|$)|(?:\.(?:test|spec|stories|story|bench|benchmark|fixture|mock)(?:-d)?\.[cm]?[jt]sx?|\.snap)$/i */ `../controllers/${depends}`),
-                   '../controllers/${depends}').then(({ default: ControllerFactory }) => {
+            `../controllers/${depends}`).then(({ default: ControllerFactory }) => {
             let controller = instance.tabControllers[index];
 
             if (!controller) {

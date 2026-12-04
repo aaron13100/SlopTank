@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-09-08, 2026-09-09.
+// SlopTank modification notice: added or changed by SlopTank on 2026-09-08, 2026-09-09, 2026-12-04.
 import Events from '../utils/events.ts';
 import globalize from '../lib/globalize';
 import loading from './loading/loading';
@@ -96,7 +96,7 @@ class PluginManager {
                 });
             } else {
                 console.debug(`Loading plugin (via dynamic import): ${pluginSpec}`);
-                const pluginResult = await loadDynamicModule(() => import(/* webpackChunkName: "[request]" */ `../plugins/${pluginSpec}`), '../plugins/${pluginSpec}');
+                const pluginResult = await loadDynamicModule(() => import(/* webpackChunkName: "[request]" */ `../plugins/${pluginSpec}`), `../plugins/${pluginSpec}`);
                 plugin = new pluginResult.default;
             }
         } else if (pluginSpec.then) {

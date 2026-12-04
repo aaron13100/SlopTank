@@ -1,4 +1,4 @@
-/* SlopTank modification notice: added or changed by SlopTank on 2026-07-19, 2026-07-26, 2026-08-01, 2026-09-09, 2026-09-23, 2026-09-29, 2026-11-01, 2026-11-15. */
+/* SlopTank modification notice: added or changed by SlopTank on 2026-07-19, 2026-07-26, 2026-08-01, 2026-09-09, 2026-09-23, 2026-09-29, 2026-11-01, 2026-11-15, 2026-12-04. */
 @use 'mixins' as *;
 
 // The now-playing label (bottom-left), shown only while the player controls
@@ -474,10 +474,11 @@
     animation: spin-clockwise 4s linear infinite;
 }
 
+// Scoped to the player: this sheet stays loaded after playback, and details pages use btnUserRating too.
 @media all and (max-width: 30em) {
-    .btnUserRating,
-    .osdMediaInfo,
-    .osdPoster {
+    .videoOsdBottom .btnUserRating,
+    .videoOsdBottom .osdMediaInfo,
+    .videoOsdBottom .osdPoster {
         display: none !important;
     }
 }

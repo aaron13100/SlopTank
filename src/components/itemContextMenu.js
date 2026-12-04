@@ -355,7 +355,7 @@ export async function getCommands(options) {
             commands.push({
                 name: globalize.translate(inWatchlist ? 'RemoveFromMyList' : 'AddToMyList'),
                 id: inWatchlist ? 'removefromwatchlist' : 'addtowatchlist',
-                icon: inWatchlist ? 'library_remove' : 'library_add'
+                icon: inWatchlist ? 'bookmark_remove' : 'library_add'
             });
         } catch (error) {
             console.warn('[itemContextMenu] watchlist membership check failed:', error);

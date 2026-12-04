@@ -355,6 +355,9 @@ export default tseslint.config(
             '@typescript-eslint/no-deprecated': 'warn',
             '@typescript-eslint/no-floating-promises': 'error',
             '@typescript-eslint/prefer-string-starts-ends-with': 'error',
+            // A '${x}' in a quoted string is printed literally; loadDynamicModule labels and HTML built for
+            // translateHtml must use template literals (c330).
+            'no-template-curly-in-string': 'error',
             'no-restricted-syntax': [
                 'error',
                 {

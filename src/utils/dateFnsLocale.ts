@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-09-08, 2026-09-09.
+// SlopTank modification notice: added or changed by SlopTank on 2026-09-08, 2026-09-09, 2026-12-04.
 import enUS from 'date-fns/locale/en-US';
 import { loadDynamicModule } from 'utils/dynamicImport';
 
@@ -70,7 +70,7 @@ let localeString = DEFAULT_LOCALE;
 let locale = enUS;
 
 export function fetchLocale(localeName: string) {
-    return loadDynamicModule(() => import(`date-fns/locale/${localeName}/index.js`), 'date-fns/locale/${localeName}/index.js');
+    return loadDynamicModule(() => import(`date-fns/locale/${localeName}/index.js`), `date-fns/locale/${localeName}/index.js`);
 }
 
 export function normalizeLocale(localeName: string) {
