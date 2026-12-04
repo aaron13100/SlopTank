@@ -207,7 +207,7 @@ describe('Up Next timing from the EpisodeContentEnd answer (c331)', () => {
         const tracker = createEpisodeContentEndRequestTracker();
         const request = tracker.begin({ Type: 'Episode', ServerId: 'server-1', Id: episode.Id }, 'play-session-1');
         const result = await fetchEpisodeContentEnd(apiClient, episode.Id);
-        tracker.setBoundaryTicks(request!, result?.ContentEndTicks);
+        tracker.setBoundaryTicks(request!, result?.ContentEndTicks ?? null);
         return tracker.getBoundaryTicks();
     }
 
