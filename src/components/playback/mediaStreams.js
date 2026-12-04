@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-09-15.
+// SlopTank modification notice: added or changed by SlopTank on 2026-09-15, 2026-12-04.
 
 /**
  * Resolve the media streams a play flow needs for track auto-selection.
@@ -24,9 +24,9 @@
  * @returns Media streams for auto-selection.
  */
 export function resolvePlaybackMediaStreams(apiClient, item, mediaSourceId) {
-    const onlySourceId = Array.isArray(item.MediaSources) && item.MediaSources.length === 1
-        ? item.MediaSources[0].Id
-        : null;
+    const onlySourceId = Array.isArray(item.MediaSources) && item.MediaSources.length === 1 ?
+        item.MediaSources[0].Id :
+        null;
     const selectedOtherSource = Boolean(mediaSourceId)
         && mediaSourceId !== onlySourceId;
 
