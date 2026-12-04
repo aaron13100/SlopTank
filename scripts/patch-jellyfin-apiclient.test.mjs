@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-08-01, 2026-09-09, 2026-11-29.
+// SlopTank modification notice: added or changed by SlopTank on 2026-08-01, 2026-09-09, 2026-11-29, 2026-12-04.
 /**
  * CLI contract tests for the jellyfin-apiclient compatibility patch.
  */
@@ -58,6 +58,22 @@ test('patches the installed bundle and source map and remains idempotent', async
     assert.equal(secondRun.status, 0, secondRun.stderr);
     assert.equal(await readFile(fixture.bundlePath, 'utf8'), patchedBundle);
     assert.equal(await readFile(fixture.sourceMapPath, 'utf8'), patchedMap);
+});
+
+test('every bundling npm script applies the patch before webpack runs', async () => {
+    // postinstall only patches at install time, so a later change to this
+    // patch never reached an existing node_modules: the release build clone
+    // links the shared tree's node_modules and shipped without the timeout
+    // patch until it was applied by hand (c337, 2026-12-03).
+    const packageJson = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+    const bundling = Object.entries(packageJson.scripts).filter(([, command]) => /\bwebpack\b/.test(command));
+    assert.ok(bundling.length > 0, 'no npm script invokes webpack');
+    for (const [name, command] of bundling) {
+        assert.ok(
+            command.startsWith('node scripts/patch-jellyfin-apiclient.mjs && '),
+            `npm script ${name} bundles without first applying the jellyfin-apiclient patch: ${command}`
+        );
+    }
 });
 
 test('fails before writing when a dependency artifact is missing', async () => {
