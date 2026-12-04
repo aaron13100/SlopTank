@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-10-07, 2026-11-15, 2026-11-29.
+// SlopTank modification notice: added or changed by SlopTank on 2026-10-07, 2026-11-15, 2026-11-29, 2026-12-04.
 /**
  * Fetches a detected credits start to time the Up Next prompt.
  *
@@ -26,9 +26,9 @@ export function fetchEpisodeContentEnd(apiClient, itemId) {
         dataType: 'json'
     }).then(
         response => ({
-            ContentEndTicks: response?.Source === 'TerminalOutro'
-                ? response.ContentEndTicks ?? null
-                : null,
+            ContentEndTicks: response?.Source === 'TerminalOutro' ?
+                response.ContentEndTicks ?? null :
+                null,
             Source: response?.Source ?? null
         }),
         error => {
