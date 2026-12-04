@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-09-08, 2026-09-09.
+// SlopTank modification notice: added or changed by SlopTank on 2026-09-08, 2026-09-09, 2026-12-04.
 import dialogHelper from '../dialogHelper/dialogHelper';
 import layoutManager from '../layoutManager';
 import globalize from '../../lib/globalize';
@@ -67,7 +67,7 @@ class SortMenu {
 
             html += '<div class="formDialogHeader">';
             html += `<button is="paper-icon-button-light" class="btnCancel hide-mouse-idle-tv" tabindex="-1" title="${globalize.translate('ButtonBack')}"><span class="material-icons arrow_back" aria-hidden="true"></span></button>`;
-            html += '<h3 class="formDialogHeaderTitle">${Sort}</h3>';
+            html += `<h3 class="formDialogHeaderTitle">${globalize.translate('Sort')}</h3>`;
 
             html += '</div>';
 

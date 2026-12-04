@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-09-08, 2026-09-09.
+// SlopTank modification notice: added or changed by SlopTank on 2026-09-08, 2026-09-09, 2026-12-04.
 import escapeHtml from 'escape-html';
 import dom from '../../utils/dom';
 import focusManager from '../focusManager';
@@ -230,7 +230,7 @@ class FilterMenu {
 
             html += '<div class="formDialogHeader">';
             html += `<button is="paper-icon-button-light" class="btnCancel hide-mouse-idle-tv" tabindex="-1" title="${globalize.translate('ButtonBack')}"><span class="material-icons arrow_back" aria-hidden="true"></span></button>`;
-            html += '<h3 class="formDialogHeaderTitle">${Filters}</h3>';
+            html += `<h3 class="formDialogHeaderTitle">${globalize.translate('Filters')}</h3>`;
 
             html += '</div>';
 

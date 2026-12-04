@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-07-18, 2026-07-19, 2026-07-31, 2026-08-01, 2026-09-08, 2026-09-09, 2026-09-25, 2026-09-27, 2026-11-15.
+// SlopTank modification notice: added or changed by SlopTank on 2026-07-18, 2026-07-19, 2026-07-31, 2026-08-01, 2026-09-08, 2026-09-09, 2026-09-25, 2026-09-27, 2026-11-15, 2026-12-04.
 // @ts-check
 
 import eslint from '@eslint/js';
@@ -384,6 +384,9 @@ export default tseslint.config(
             '@typescript-eslint/no-deprecated': 'warn',
             '@typescript-eslint/no-floating-promises': 'error',
             '@typescript-eslint/prefer-string-starts-ends-with': 'error',
+            // A '${x}' in a quoted string is printed literally; loadDynamicModule labels and HTML built for
+            // translateHtml must use template literals (c330).
+            'no-template-curly-in-string': 'error',
             'no-restricted-syntax': [
                 'error',
                 {

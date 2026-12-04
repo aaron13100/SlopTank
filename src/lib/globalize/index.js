@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-09-08, 2026-09-09.
+// SlopTank modification notice: added or changed by SlopTank on 2026-09-08, 2026-09-09, 2026-12-04.
 import isEmpty from 'lodash-es/isEmpty';
 
 import { currentSettings as userSettings } from 'scripts/settings/userSettings';
@@ -198,7 +198,7 @@ function loadTranslation(translations, lang) {
         const url = filtered[0].path;
 
         loadDynamicModule(() => import(/* webpackChunkName: "[request]", webpackInclude: /\.json$/ */ `../../strings/${url}`),
-            '../../strings/${url}').then((fileContent) => {
+            `../../strings/${url}`).then((fileContent) => {
             resolve(fileContent);
         }).catch(() => {
             resolve({});
