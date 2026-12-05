@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-12-04.
+// SlopTank modification notice: added or changed by SlopTank on 2026-12-04, 2026-12-05.
 /**
  * Owns the playback startup trace document contract: the stages, outcomes and
  * fields a trace may carry, the rule each field obeys, and the shared limits.
@@ -61,13 +61,20 @@ export function traceIdentifier(value, maxLength = 128) {
         && /^[A-Za-z0-9_.+-]+$/.test(value) ? value : undefined;
 }
 
+/** Stateless encoder shared by every size check: the trace measures its documents on each stored write. */
+const traceTextEncoder = new TextEncoder();
+
 /**
- * Measures trace text the way the size limit counts it, in UTF-8 bytes.
+ * Measures trace text the way the size limit counts it, in UTF-8 bytes. A Blob
+ * costs about 100 us per call whatever the text size (several times that under
+ * CPU throttling) and the store measures a record on every parse, merge and
+ * write of a Play, so the count comes from a shared TextEncoder instead; both
+ * encode a lone surrogate as U+FFFD, so the two agree on every string.
  * @param {string} text Serialized trace text.
  * @returns {number} Size in UTF-8 bytes.
  */
 export function traceTextBytes(text) {
-    return new Blob([text]).size;
+    return traceTextEncoder.encode(text).length;
 }
 
 /**
