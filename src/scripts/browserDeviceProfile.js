@@ -1,6 +1,8 @@
+// SlopTank modification notice: added or changed by SlopTank on 2026-03-12, 2026-07-19, 2026-12-05.
 import browser from './browser';
 import appSettings from './settings/appSettings';
 import * as userSettings from './settings/userSettings';
+import { getSpeakerCount } from './audioOutputChannels';
 
 function canPlayH264(videoTestElement) {
     return !!(videoTestElement.canPlayType?.('video/mp4; codecs="avc1.42E01E, mp4a.40.2"').replace(/no/, ''));
@@ -426,26 +428,6 @@ function getGlobalMaxVideoBitrate() {
     }
 
     return bitrate;
-}
-
-let maxChannelCount = null;
-
-function getSpeakerCount() {
-    if (maxChannelCount != null) {
-        return maxChannelCount;
-    }
-
-    maxChannelCount = -1;
-
-    const AudioContext = window.AudioContext || window.webkitAudioContext || false; /* eslint-disable-line compat/compat */
-
-    if (AudioContext) {
-        const audioCtx = new AudioContext();
-
-        maxChannelCount = audioCtx.destination.maxChannelCount;
-    }
-
-    return maxChannelCount;
 }
 
 function getPhysicalAudioChannels(options, videoTestElement) {
