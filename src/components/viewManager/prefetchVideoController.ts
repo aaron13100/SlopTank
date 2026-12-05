@@ -57,7 +57,7 @@ export function prefetchVideoController(
         try {
             getSpeakerCount();
         } catch (error) {
-            console.warn('[prefetchVideoController] audio output channel probe failed; the Play click asks again', error);
+            console.warn('[prefetchVideoController] audio output channel probe failed; the device profile keeps the default channel count for this page', error);
         }
     });
 }
