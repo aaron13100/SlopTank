@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-09-24, 2026-11-02, 2026-11-15, 2026-11-29.
+// SlopTank modification notice: added or changed by SlopTank on 2026-09-24, 2026-11-02, 2026-11-15, 2026-11-29, 2026-12-05.
 /**
  * Builds the playable stream descriptor and stream URLs for an item.
  *
@@ -304,6 +304,12 @@ export function createPlaybackStreamInfo(context) {
 
                 if (mediaSource.LiveStreamId) {
                     directOptions.LiveStreamId = mediaSource.LiveStreamId;
+                }
+
+                // Subtitles are loaded as separate tracks. Left in the video, the browser indexes
+                // every one of them before it shows the first frame.
+                if (type === 'Video') {
+                    directOptions.hideEmbeddedSubtitles = true;
                 }
 
                 const prefix = type === 'Video' ? 'Videos' : 'Audio';
