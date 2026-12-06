@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-08-11, 2026-09-09, 2026-10-14, 2026-11-01, 2026-11-15.
+// SlopTank modification notice: added or changed by SlopTank on 2026-08-11, 2026-09-09, 2026-10-14, 2026-11-01, 2026-11-15, 2026-12-06.
 import { importModule } from '@uupaa/dynamic-import-polyfill';
 import './viewManager/viewContainer.scss';
 import Dashboard from '../utils/dashboard';
@@ -106,6 +106,7 @@ export function loadView(options) {
                 beforeAnimate(allPages, pageIndex, selected);
                 selectedPageIndex = pageIndex;
                 currentUrls[pageIndex] = options.url;
+                retiredUrls[pageIndex] = [];
 
                 if (!options.cancel && previousAnimatable) {
                     afterAnimate(allPages, pageIndex);
@@ -223,6 +224,54 @@ export function getCurrentViewUrl() {
 }
 
 /**
+ * The path part of a recorded view URL, which always begins at '/' and is
+ * already relative to the router basename.
+ *
+ * @param {string|null|undefined} url A view URL as recorded here, or nothing.
+ * @returns {string|null} The path with any query string removed, or null.
+ */
+function pathOf(url) {
+    if (url === null || url === undefined) return null;
+    const queryStart = url.indexOf('?');
+    return queryStart === -1 ? url : url.slice(0, queryStart);
+}
+
+/**
+ * The path the view currently on screen answers to, or null when nothing has
+ * been loaded yet.
+ *
+ * @returns {string|null} The path of the on-screen view's recorded URL.
+ */
+export function getCurrentViewPath() {
+    return pathOf(getCurrentViewUrl());
+}
+
+/**
+ * Whether the view currently on screen is the view that answered to `path`,
+ * under that address or under any it has since been re-labelled from.
+ *
+ * Re-labelling is how a chain of address rewrites reaches the view: each one
+ * lands as its own route change and each retargets the view when its route
+ * mounts, in an order and at a time the rewrites do not control. A rewrite
+ * therefore names the view by the address it answered to when the rewrite was
+ * judged cosmetic, and that name must stay true after an earlier rewrite in the
+ * same chain has been consumed first. Asking only for the view's latest address
+ * made the second rewrite look stale and rebuilt the view, which stopped the
+ * movie that had just started (measured 2026-12-05).
+ *
+ * @param {string} path A router path, without query string.
+ * @returns {boolean} True when the on-screen view has answered to `path`.
+ */
+export function currentViewAnswersTo(path) {
+    if (selectedPageIndex === -1) {
+        return false;
+    }
+
+    return pathOf(currentUrls[selectedPageIndex]) === path
+        || (retiredUrls[selectedPageIndex] ?? []).some(url => pathOf(url) === path);
+}
+
+/**
  * Re-labels the on-screen view with a new URL without rebuilding it.
  *
  * Used when a route change is a pure re-spelling of the same content: a GUID
@@ -230,7 +279,8 @@ export function getCurrentViewUrl() {
  * showing. Rebuilding in that case is not merely wasteful, it is destructive,
  * because loadView dispatches `viewbeforehide` on the outgoing view and the
  * video OSD stops playback on that event. Keeping currentUrls in step means a
- * later restore of this history entry still finds this view.
+ * later restore of this history entry still finds this view; the address it
+ * leaves is kept in retiredUrls so a rewrite judged against it still holds.
  *
  * @param {string} url The URL the on-screen view should now answer to.
  * @returns {boolean} Whether a view was on screen to re-label.
@@ -240,6 +290,10 @@ export function retargetCurrentView(url) {
         return false;
     }
 
+    const previous = currentUrls[selectedPageIndex];
+    if (previous !== undefined && previous !== url) {
+        retiredUrls[selectedPageIndex] = [...(retiredUrls[selectedPageIndex] ?? []), previous];
+    }
     currentUrls[selectedPageIndex] = url;
     return true;
 }
@@ -294,6 +348,7 @@ export function reset() {
     console.debug('[viewContainer] resetting view cache');
     allPages = [];
     currentUrls = [];
+    retiredUrls = [];
     const mainAnimatedPages = getMainAnimatedPages();
     if (mainAnimatedPages) mainAnimatedPages.innerHTML = '';
     selectedPageIndex = -1;
@@ -302,6 +357,8 @@ export function reset() {
 let onBeforeChange;
 let allPages = [];
 let currentUrls = [];
+// Per page: the URLs it answered to before being retargeted (see currentViewAnswersTo).
+let retiredUrls = [];
 const pageContainerCount = 3;
 let selectedPageIndex = -1;
 reset();
