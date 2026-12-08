@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-03-12, 2026-07-18, 2026-07-19, 2026-07-22, 2026-07-23, 2026-07-24, 2026-07-25, 2026-07-26, 2026-07-31, 2026-08-09, 2026-08-29, 2026-09-08, 2026-09-09, 2026-09-27, 2026-09-30, 2026-10-01, 2026-10-07, 2026-10-08, 2026-10-13, 2026-10-16, 2026-11-01, 2026-11-05, 2026-11-15, 2026-11-29, 2026-12-04.
+// SlopTank modification notice: added or changed by SlopTank on 2026-03-12, 2026-07-18, 2026-07-19, 2026-07-22, 2026-07-23, 2026-07-24, 2026-07-25, 2026-07-26, 2026-07-31, 2026-08-09, 2026-08-29, 2026-09-08, 2026-09-09, 2026-09-27, 2026-09-30, 2026-10-01, 2026-10-07, 2026-10-08, 2026-10-13, 2026-10-16, 2026-11-01, 2026-11-05, 2026-11-15, 2026-11-29, 2026-12-04, 2026-12-08.
 import { fetchWithTimeout } from 'utils/fetch';
 import DOMPurify from 'dompurify';
 import debounce from 'lodash-es/debounce';
@@ -841,7 +841,8 @@ export class HtmlVideoPlayer {
             globalize.translate('PlaybackNoDataForSeconds', Math.round(stallDurationMs / 1000));
         label.textContent = `${globalize.translate('PlaybackConnectionLost')} (${cause})`;
 
-        const button = document.createElement('button', { is: 'emby-button' });
+        const button = document.createElement('button');
+        button.setAttribute('is', 'emby-button');
         button.className = 'raised button-submit';
         button.type = 'button';
         button.textContent = globalize.translate('Retry');
@@ -850,7 +851,9 @@ export class HtmlVideoPlayer {
             retry();
         });
         message.append(label, button);
-        this.#videoDialog?.appendChild(message);
+        // The player forms a stacking context below the OSD, which intercepts clicks.
+        const host = this.#documentPictureInPictureWindow ? this.#videoDialog : document.body;
+        host?.appendChild(message);
         this.#connectionLostMessage = message;
     }
 
