@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-12-04.
+// SlopTank modification notice: added or changed by SlopTank on 2026-12-04, 2026-12-08.
 import { randomInt } from '../../utils/number.ts';
 import { PlaybackManagerError, PlaybackManagerErrorCode } from './playbackManagerError';
 
@@ -21,12 +21,11 @@ function findPlaylistIndex(playlistItemId, list) {
 }
 
 /**
- * Puts a shuffled queue back in the order it had before shuffling. Only the
- * entries the queue holds now come back; an entry the recorded order does not
- * know (one queued while shuffled) goes after the rest, in play order.
+ * Orders the live entries by their unshuffled positions. An entry without a
+ * recorded position goes last, in play order.
  *
  * @param {Array<object>} playlist - The queue in play order.
- * @param {Array<string>} unshuffledOrder - PlaylistItemIds in their order before shuffling.
+ * @param {Array<string>} unshuffledOrder - PlaylistItemIds in unshuffled order.
  * @returns {Array<object>} A new array of the queue's entries in unshuffled order.
  */
 function unshuffle(playlist, unshuffledOrder) {
@@ -39,10 +38,9 @@ function unshuffle(playlist, unshuffledOrder) {
 /**
  * The local play queue. `_playlist`, the queue in play order, is the only
  * list of what the queue holds. While the queue is shuffled,
- * `_unshuffledOrder` records the PlaylistItemIds in their order before
- * shuffling; it only orders, so turning shuffle off can neither lose an entry
- * the queue holds nor bring back one that left it. Shuffle is on exactly
- * while that order exists.
+ * `_unshuffledOrder` records the live PlaylistItemIds in unshuffled order.
+ * Turning shuffle off reorders the live entries. Shuffle is on exactly while
+ * that order exists, including for an empty queue.
  */
 class PlayQueueManager {
     constructor() {
@@ -66,30 +64,23 @@ class PlayQueueManager {
         items = items.slice(0);
         items.forEach(addUniquePlaylistItemId);
 
-        this._currentPlaylistItemId = null;
+        this.reset();
         this._playlist = items;
-        this._unshuffledOrder = null;
-        this._repeatMode = 'RepeatNone';
     }
 
     /**
-     * Adds items to the end of the queue. While shuffled they are not in the
-     * unshuffled order, so turning shuffle off keeps them at the end.
+     * Adds items to the end of the queue in both orders.
      *
      * @param {Array<object>} items - The items to add.
      */
     queue(items) {
-        for (let i = 0, length = items.length; i < length; i++) {
-            addUniquePlaylistItemId(items[i]);
-
-            this._playlist.push(items[i]);
-        }
+        this.#enqueue(items, -1);
     }
 
     /**
      * Shuffles everything but the current entry, which moves to the front.
-     * The order to restore is the one from before the first shuffle, so
-     * shuffling a shuffled queue again keeps it.
+     * Shuffling again keeps the unshuffled order, including edits made while
+     * shuffled.
      */
     shufflePlaylist() {
         if (!this._unshuffledOrder) {
@@ -160,8 +151,11 @@ class PlayQueueManager {
      * @param {boolean} [clearCurrentItem=false] - Remove the current entry too.
      */
     clearPlaylist(clearCurrentItem = false) {
-        const currentPlaylistItem = this.getCurrentItem();
-        this._playlist = currentPlaylistItem && !clearCurrentItem ? [currentPlaylistItem] : [];
+        const currentItem = clearCurrentItem ? null : this.getCurrentItem();
+        this._playlist = currentItem ? [currentItem] : [];
+        if (this._unshuffledOrder) {
+            this._unshuffledOrder = this._playlist.map(item => item.PlaylistItemId);
+        }
     }
 
     /**
@@ -172,14 +166,18 @@ class PlayQueueManager {
      * @param {Array<object>} items - The items to play next.
      */
     queueNext(items) {
-        items.forEach(addUniquePlaylistItemId);
+        this.#enqueue(items, this.getCurrentPlaylistIndex());
+    }
 
-        const currentIndex = this.getCurrentPlaylistIndex();
+    #enqueue(items, currentIndex) {
+        items.forEach(addUniquePlaylistItemId);
         arrayInsertAt(this._playlist, currentIndex === -1 ? this._playlist.length : currentIndex + 1, items);
 
-        const unshuffledIndex = this._unshuffledOrder ? this._unshuffledOrder.indexOf(this.getCurrentPlaylistItemId()) : -1;
-        if (unshuffledIndex !== -1) {
-            arrayInsertAt(this._unshuffledOrder, unshuffledIndex + 1, items.map(item => item.PlaylistItemId));
+        const order = this._unshuffledOrder;
+        if (order) {
+            const unshuffledIndex = currentIndex === -1 ? -1 : order.indexOf(this._playlist[currentIndex].PlaylistItemId);
+            const index = unshuffledIndex === -1 ? order.length : unshuffledIndex + 1;
+            arrayInsertAt(order, index, items.map(item => item.PlaylistItemId));
         }
     }
 
@@ -188,9 +186,7 @@ class PlayQueueManager {
     }
 
     getCurrentItem() {
-        const index = findPlaylistIndex(this.getCurrentPlaylistItemId(), this._playlist);
-
-        return index === -1 ? null : this._playlist[index];
+        return this._playlist[this.getCurrentPlaylistIndex()] ?? null;
     }
 
     getCurrentPlaylistItemId() {
@@ -219,9 +215,10 @@ class PlayQueueManager {
         const currentPlaylistItemId = this.getCurrentPlaylistItemId();
         const isCurrentIndex = playlistItemIds.indexOf(currentPlaylistItemId) !== -1;
 
-        this._playlist = this._playlist.filter(function (item) {
-            return !playlistItemIds.includes(item.PlaylistItemId);
-        });
+        this._playlist = this._playlist.filter(item => !playlistItemIds.includes(item.PlaylistItemId));
+        if (this._unshuffledOrder) {
+            this._unshuffledOrder = this._unshuffledOrder.filter(id => !playlistItemIds.includes(id));
+        }
 
         return {
             result: 'removed',
@@ -332,12 +329,18 @@ class PlayQueueManager {
     }
 }
 
-function arrayInsertAt(destArray, pos, arrayToInsert) {
-    let args = [];
-    args.push(pos); // where to insert
-    args.push(0); // nothing to remove
-    args = args.concat(arrayToInsert); // add on array to insert
-    destArray.splice.apply(destArray, args); // splice it in
+function arrayInsertAt(list, index, items) {
+    if (items.length === 0) {
+        return;
+    }
+
+    const previousLength = list.length;
+    // Keep large queue batches out of the function argument list.
+    list.length += items.length;
+    list.copyWithin(index + items.length, index, previousLength);
+    for (let offset = 0; offset < items.length; offset++) {
+        list[index + offset] = items[offset];
+    }
 }
 
 function moveInArray(array, from, to) {
