@@ -1,5 +1,6 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-08-03, 2026-08-12, 2026-09-09.
+// SlopTank modification notice: added or changed by SlopTank on 2026-08-03, 2026-08-12, 2026-09-09, 2026-12-09.
 import Stack from '@mui/material/Stack';
+import type { Theme } from '@mui/material/styles';
 import React, { type FC } from 'react';
 import { useLocation } from 'react-router-dom';
 
@@ -17,6 +18,16 @@ interface AppToolbarProps {
     isDrawerOpen: boolean
     onDrawerButtonClick: (event: React.MouseEvent<HTMLElement>) => void
 }
+
+const navigationRowStyles = (theme: Theme) => ({
+    [theme.breakpoints.down('md')]: {
+        overflowX: 'auto',
+        whiteSpace: 'nowrap',
+        '& > .MuiButton-root': {
+            flexShrink: 0
+        }
+    }
+});
 
 const ExperimentalAppToolbar: FC<AppToolbarProps> = ({
     isDrawerAvailable,
@@ -56,6 +67,7 @@ const ExperimentalAppToolbar: FC<AppToolbarProps> = ({
                 <Stack
                     direction='row'
                     spacing={0.5}
+                    sx={navigationRowStyles}
                 >
                     <ServerButton />
 
