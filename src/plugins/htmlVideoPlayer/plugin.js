@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-03-12, 2026-07-18, 2026-07-19, 2026-07-22, 2026-07-23, 2026-07-24, 2026-07-25, 2026-07-26, 2026-07-31, 2026-08-09, 2026-08-29, 2026-09-08, 2026-09-09, 2026-09-27, 2026-09-30, 2026-10-01, 2026-10-07, 2026-10-08, 2026-10-13, 2026-10-16, 2026-11-01, 2026-11-05, 2026-11-15, 2026-11-29, 2026-12-04, 2026-12-08.
+// SlopTank modification notice: added or changed by SlopTank on 2026-03-12, 2026-07-18, 2026-07-19, 2026-07-22, 2026-07-23, 2026-07-24, 2026-07-25, 2026-07-26, 2026-07-31, 2026-08-09, 2026-08-29, 2026-09-08, 2026-09-09, 2026-09-27, 2026-09-30, 2026-10-01, 2026-10-07, 2026-10-08, 2026-10-13, 2026-10-16, 2026-11-01, 2026-11-05, 2026-11-15, 2026-11-29, 2026-12-04, 2026-12-08, 2026-12-10.
 import { fetchWithTimeout } from 'utils/fetch';
 import DOMPurify from 'dompurify';
 import debounce from 'lodash-es/debounce';
@@ -6,6 +6,7 @@ import ResizeObserver from 'resize-observer-polyfill';
 import Screenfull from 'screenfull';
 import { ASS_USER_FONT_URLS, getAssContentWithAppearance } from './assAppearance';
 import { SubtitleBaseline } from './subtitleBaseline';
+import { SubtitleClock } from './subtitleClock';
 import { useCustomSubtitles } from 'apps/stable/features/playback/utils/subtitleStyles';
 // Namespace import, not a default import: the module used to also export a
 // hand-written object re-listing its functions, and any function added without
@@ -417,8 +418,14 @@ export class HtmlVideoPlayer {
     #currentSecondaryTrackEvents;
     /** @type {(string | null | undefined)[]} */
     #renderedSubtitleText = [ undefined, undefined ];
-    /** @type {number | undefined} */
-    #subtitleFrameCallbackId;
+    /** Media time for subtitle cues; see ./subtitleClock. */
+    #subtitleClock = new SubtitleClock({
+        transcodingOffsetTicks: () => this._currentPlayOptions?.transcodingOffsetTicks,
+        onShift: () => this._setSubtitleOffset(this.#pendingSubtitleOffset ?? this.#currentTrackOffset ?? 0),
+        wantsFrames: video => video === this.#mediaElement
+            && Boolean(this.#currentTrackEvents || this.#currentSecondaryTrackEvents),
+        onFrame: time => this.refreshSubtitleTextAtTime(time)
+    });
     /**
      * @type {string[] | undefined}
      */
@@ -699,6 +706,7 @@ export class HtmlVideoPlayer {
                         xhr.withCredentials = includeCorsCredentials;
                     }
                 });
+                this.#subtitleClock.follow(hls, () => this._hlsPlayer === hls);
                 hls.loadSource(url);
                 hls.attachMedia(elem);
 
@@ -731,6 +739,7 @@ export class HtmlVideoPlayer {
         destroyHlsPlayer(this);
         destroyFlvPlayer(this);
         destroyCastPlayer(this);
+        this.#subtitleClock.reset();
 
         let secondaryTrackValid = true;
 
@@ -932,21 +941,21 @@ export class HtmlVideoPlayer {
 
         const offsetValue = parseFloat(offset);
         const appliedTrackIndices = new Set();
-        const transcodingOffset = (currentPlayOptions.transcodingOffsetTicks || 0) / 10000000;
+        const clockOffset = this.#subtitleClock.offset;
 
         this.#currentAssRenderers.forEach((renderer, index) => {
             if (!renderer) {
                 return;
             }
             this.updateCurrentTrackOffset(offsetValue, index);
-            renderer.timeOffset = transcodingOffset + offsetValue;
+            renderer.timeOffset = clockOffset + offsetValue;
             renderer.setCurrentTime(this.#mediaElement?.currentTime + renderer.timeOffset);
             appliedTrackIndices.add(index);
         });
 
         if (this.#currentPgsRenderer) {
             this.updateCurrentTrackOffset(offsetValue, PRIMARY_TEXT_TRACK_INDEX);
-            this.#currentPgsRenderer.timeOffset = transcodingOffset + offsetValue;
+            this.#currentPgsRenderer.timeOffset = clockOffset + offsetValue;
             appliedTrackIndices.add(PRIMARY_TEXT_TRACK_INDEX);
         }
 
@@ -1305,7 +1314,7 @@ export class HtmlVideoPlayer {
          * @type {HTMLMediaElement}
          */
         const elem = e.target;
-        this.stopSubtitleFrameUpdates(elem);
+        this.#subtitleClock.stopFrames(elem);
         this.destroyCustomTrack(elem);
         onEndedInternal(this, elem, this.onError);
     };
@@ -1431,7 +1440,7 @@ export class HtmlVideoPlayer {
                 const trackOffset = this.isSecondaryTrack(index) ?
                     this.#secondaryTrackOffset :
                     this.#currentTrackOffset;
-                renderer.timeOffset = (this._currentPlayOptions.transcodingOffsetTicks || 0) / 10000000 + (trackOffset || 0);
+                renderer.timeOffset = this.#subtitleClock.offset + (trackOffset || 0);
                 renderer.resize();
                 renderer.resetRenderAheadCache(false);
             });
@@ -1495,7 +1504,7 @@ export class HtmlVideoPlayer {
                 this.onStartedAndNavigatedToOsd();
             }
         }
-        this.startSubtitleFrameUpdates(elem);
+        this.#subtitleClock.startFrames(elem);
         Events.trigger(this, 'playing');
     };
 
@@ -1543,7 +1552,7 @@ export class HtmlVideoPlayer {
      * @private
      */
     onPause = () => {
-        this.stopSubtitleFrameUpdates(this.#mediaElement);
+        this.#subtitleClock.stopFrames(this.#mediaElement);
         Events.trigger(this, 'pause');
     };
 
@@ -1745,7 +1754,7 @@ export class HtmlVideoPlayer {
         this.destroyNativeTracks(videoElement, targetTrackIndex);
         this.destroyStoredTrackInfo(targetTrackIndex);
         if (!this.#currentTrackEvents && !this.#currentSecondaryTrackEvents) {
-            this.stopSubtitleFrameUpdates(videoElement);
+            this.#subtitleClock.stopFrames(videoElement);
         }
 
         const destroyAssRenderer = index => {
@@ -1925,7 +1934,7 @@ export class HtmlVideoPlayer {
                         authoredContentPromise
                     );
                 },
-                timeOffset: (this._currentPlayOptions.transcodingOffsetTicks || 0) / 10000000,
+                timeOffset: this.#subtitleClock.offset,
 
                 // new octopus options; override all, even defaults
                 renderMode: 'wasm-blend',
@@ -2275,7 +2284,7 @@ export class HtmlVideoPlayer {
                 video: videoElement,
                 subUrl: getTextTrackUrl(track, item),
                 workerUrl: `${appRouter.baseUrl()}/libraries/libpgs.worker.js`,
-                timeOffset: (this._currentPlayOptions.transcodingOffsetTicks || 0) / 10000000,
+                timeOffset: this.#subtitleClock.offset,
                 aspectRatio
             };
             this.#currentPgsRenderer = new libpgs.PgsRenderer(options);
@@ -2375,7 +2384,7 @@ export class HtmlVideoPlayer {
             // inside Document PiP). Paint the cue at the parked playhead now
             // instead of waiting indefinitely for a future timeupdate.
             this.refreshSubtitleTextAtTime(videoElement.currentTime);
-            this.startSubtitleFrameUpdates(videoElement);
+            this.#subtitleClock.startFrames(videoElement);
         }).catch((error) => {
             if (!this.isCurrentSubtitleRenderGeneration(targetTextTrackIndex, generation)) {
                 return;
@@ -2854,39 +2863,6 @@ export class HtmlVideoPlayer {
         }
     }
 
-    /** Refresh custom cues on decoded frames without changing the media clock. */
-    startSubtitleFrameUpdates(videoElement) {
-        if (!videoElement || videoElement !== this.#mediaElement || videoElement.paused
-            || (!this.#currentTrackEvents && !this.#currentSecondaryTrackEvents)
-            || this.#subtitleFrameCallbackId != null
-            || typeof videoElement.requestVideoFrameCallback !== 'function') {
-            return;
-        }
-
-        const callbackId = videoElement.requestVideoFrameCallback(() => {
-            if (this.#subtitleFrameCallbackId !== callbackId) {
-                return;
-            }
-
-            this.#subtitleFrameCallbackId = undefined;
-            if (videoElement !== this.#mediaElement || videoElement.paused) {
-                return;
-            }
-
-            this.refreshSubtitleTextAtTime(videoElement.currentTime);
-            this.startSubtitleFrameUpdates(videoElement);
-        });
-        this.#subtitleFrameCallbackId = callbackId;
-    }
-
-    /** Stop the custom-cue callback independently of the startup callback. */
-    stopSubtitleFrameUpdates(videoElement) {
-        if (this.#subtitleFrameCallbackId != null) {
-            videoElement?.cancelVideoFrameCallback?.(this.#subtitleFrameCallbackId);
-            this.#subtitleFrameCallbackId = undefined;
-        }
-    }
-
     /**
      * Re-render custom subtitle cues at a media position. This is called both
      * by playback time updates and by timeline mutations such as offset
@@ -2902,9 +2878,7 @@ export class HtmlVideoPlayer {
             return;
         }
 
-        let timeMs = timeSeconds * 1000;
-        timeMs += ((currentPlayOptions.transcodingOffsetTicks || 0) / 10000);
-        this.updateSubtitleText(timeMs);
+        this.updateSubtitleText((timeSeconds + this.#subtitleClock.offset) * 1000);
     }
 
     /**
