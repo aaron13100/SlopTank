@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-12-04, 2026-12-08.
+// SlopTank modification notice: added or changed by SlopTank on 2026-12-04, 2026-12-08, 2026-12-10.
 import { randomInt } from '../../utils/number.ts';
 import { PlaybackManagerError, PlaybackManagerErrorCode } from './playbackManagerError';
 
