@@ -1,4 +1,4 @@
-// SlopTank modification notice: added or changed by SlopTank on 2026-09-08, 2026-09-09, 2026-09-23, 2026-11-15.
+// SlopTank modification notice: added or changed by SlopTank on 2026-09-08, 2026-09-09, 2026-09-23, 2026-11-15, 2026-12-08, 2026-12-10.
 import escapeHtml from 'escape-html';
 import dom from '../../utils/dom';
 import layoutManager from '../layoutManager';
@@ -589,7 +589,11 @@ function setFieldVisibilities(context, item) {
         html += '<option value="regional">' + globalize.translate('Regional') + '</option>';
         html += '<option value="altdvd">' + globalize.translate('AlternateDVD') + '</option>';
 
-        context.querySelector('#selectDisplayOrder').innerHTML = html;
+        const displayOrder = context.querySelector('#selectDisplayOrder');
+        displayOrder.innerHTML = html;
+        if (item.DisplayOrder && !Array.from(displayOrder.options).some(option => option.value === item.DisplayOrder)) {
+            displayOrder.add(new Option(globalize.translate('Custom'), item.DisplayOrder));
+        }
     } else {
         context.querySelector('#selectDisplayOrder').innerHTML = '';
         hideElement('#fldDisplayOrder', context);
