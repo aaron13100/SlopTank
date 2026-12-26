@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>How to run a media server on a Mac or Mac mini</title>
+    <meta name="description" content="Set up Jellyfin on a Mac, add a movie folder and test playback on your phone. Check sleep settings on a Mac mini and see where Showcellar fits.">
+    <link rel="canonical" href="https://aaron13100.github.io/Showcellar/compare/mac-media-server/">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="Showcellar">
+    <meta property="og:url" content="https://aaron13100.github.io/Showcellar/compare/mac-media-server/">
+    <meta property="og:title" content="How to run a media server on a Mac or Mac mini">
+    <meta property="og:description" content="Set up Jellyfin on a Mac, add a movie folder and test playback on your phone. Check sleep settings on a Mac mini and see where Showcellar fits.">
+    <meta property="og:image" content="https://aaron13100.github.io/Showcellar/pictures/share.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="The Showcellar browser player with Big Buck Bunny on screen.">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="theme-color" content="#f6f4ed">
+    <link rel="stylesheet" href="/Showcellar/styles.css">
+    <script type="application/ld+json">
+    {
+        "@context": "https://schema.org",
+        "@type": "Article",
+        "headline": "How to run a media server on a Mac",
+        "url": "https://aaron13100.github.io/Showcellar/compare/mac-media-server/",
+        "dateModified": "2026-12-26"
+    }
+    </script>
+</head>
+<body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="site-header wrap">
+        <a class="wordmark" href="/Showcellar/"><span class="brand-mark" aria-hidden="true">s</span>Showcellar</a>
+        <nav aria-label="Main navigation">
+            <a href="/Showcellar/#watching">See the app</a>
+            <a href="/Showcellar/#compare">Compare</a>
+            <a href="/Showcellar/help/">Help</a>
+        </nav>
+    </header>
+    <main id="main" class="wrap help-page comparison" tabindex="-1">
+        <div class="page-intro">
+            <h1>How to run a media server on a Mac</h1>
+            <p class="lead">Start with one movie and the screen you'll actually use. This walkthrough uses Jellyfin on your home network. Get the film playing on the Mac first, then try it on your phone before adding the rest of your library.</p>
+            <p class="guide-status">On <time datetime="2026-12-26">26 December 2026</time>, Jellyfin offered a Mac download and Showcellar did not. Showcellar builds on Jellyfin independently. Its Mac app opens setup in your browser. <a class="text-link" href="/Showcellar/help/#setup">Showcellar's installer status and setup steps</a></p>
+        </div>
+        <div class="help-layout">
+            <section>
+                <h2>From one folder to two screens</h2>
+                <ol class="setup-steps">
+                    <li><strong>Prepare a test folder.</strong> Copy one movie into a folder of its own inside Movies. Match the folder and file names, for example <code>Movies/My Movie (2020)/My Movie (2020).mp4</code>. See <a href="https://jellyfin.org/docs/general/server/media/movies/">Jellyfin's movie naming guide</a>.</li>
+                    <li><strong>Install Jellyfin.</strong> Follow the <a href="https://jellyfin.org/docs/general/installation/macos/">Mac download instructions</a>. On Apple silicon below macOS 14, Jellyfin recommends updating macOS or using its x86 release. Open the disk image, drag the app to Applications and start it. Choose <strong>Launch</strong> from its menu bar icon.</li>
+                    <li><strong>Add Movies.</strong> In the <a href="https://jellyfin.org/docs/general/post-install/setup-wizard/">setup wizard</a>, create an administrator account. Use the plus button to add a Movies library and select the parent Movies folder. Finish setup and play your test film in the browser.</li>
+                    <li><strong>Try your phone.</strong> On your home Wi-Fi, enter the <a href="https://jellyfin.org/docs/general/post-install/networking/">local server address</a> in the phone's browser. For example, if the Mac's local IP address is <code>10.0.0.2</code> and you kept the default port, use <code>http://10.0.0.2:8096</code>. Sign in and try the same movie. You can leave internet access to the server off.</li>
+                </ol>
+            </section>
+
+            <table>
+                <caption>If the first movie won't play</caption>
+                <thead>
+                    <tr><th scope="col">What you see</th><th scope="col">What to check</th></tr>
+                </thead>
+                <tbody>
+                    <tr><th scope="row">Folder missing</th><td>Check that the server can read the folder. If it's on an external drive, make sure you can open the drive in Finder.</td></tr>
+                    <tr><th scope="row">Wrong film</th><td>Compare the title and year on the film page with the folder name. Include the year to help distinguish remakes.</td></tr>
+                    <tr><th scope="row">Only the Mac works</th><td>Connect the phone to the same home network. On current macOS, find the Mac's address by opening <a href="https://support.apple.com/en-lamr/guide/mac-help/mh141292/27/mac/27">Network in System Settings</a>, then selecting the active connection, Details and TCP/IP.</td></tr>
+                    <tr><th scope="row">It stops after a break</th><td>Wake the Mac and try again. On a Mac mini running current macOS, open System Settings, then Energy. Older versions may call these System Preferences and Energy Saver. <a href="https://support.apple.com/guide/mac-help/mchle41a6ccd/mac">Apple's sleep settings</a> let you keep the Mac awake while the display is off.</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </main>
+    <footer class="site-footer wrap">
+        <a class="wordmark" href="/Showcellar/"><span class="brand-mark" aria-hidden="true">s</span>Showcellar</a>
+        <p>Built on <a href="https://jellyfin.org/">Jellyfin</a></p>
+    </footer>
+</body>
+</html>

@@ -196,9 +196,9 @@ h3 { font-size: 1.125rem; line-height: 1.3; }
 .release-panel :focus-visible { outline-color: #f1bd9c; }
 .release-panel .button { background: var(--surface); color: var(--ink); }
 .release-panel .button:hover { background: #dce8d3; }
-.release-links { padding: 0; margin: 0; list-style: none; }
-.release-links a { display: inline-flex; align-items: center; min-height: 44px; }
-.release-links li + li { margin-top: .15rem; }
+:is(.release-links, .compare-links) { padding: 0; margin: 0; list-style: none; }
+:is(.release-links, .compare-links) a { display: inline-flex; align-items: center; min-height: 44px; }
+:is(.release-links, .compare-links) li + li { margin-top: .15rem; }
 
 .site-footer {
     margin-top: clamp(1.75rem, 4vw, 3rem);
@@ -258,7 +258,7 @@ h3 { font-size: 1.125rem; line-height: 1.3; }
 
 .questions summary:hover { background: var(--mist); }
 .questions details[open] summary::after { transform: rotate(225deg); }
-.questions details p { padding: .2rem .35rem .85rem; color: var(--muted); }
+.questions details p { padding: .2rem .35rem .85rem; color: var(--muted); overflow-wrap: anywhere; }
 .questions details p + p { padding-top: 0; }
 
 @media (max-width: 700px) {
@@ -272,3 +272,40 @@ h3 { font-size: 1.125rem; line-height: 1.3; }
     .release-panel { border: 1px solid CanvasText; }
     :where(a, summary):focus-visible { outline-color: Highlight; }
 }
+
+#compare { border-bottom: 1px solid var(--line); }
+
+.comparison .help-layout { align-items: start; }
+.comparison section p { margin-top: 1rem; }
+.comparison p + h2 { margin-top: 2rem; }
+.comparison .guide-status { margin-top: 1.25rem; }
+.comparison code { overflow-wrap: anywhere; }
+
+.comparison table {
+    width: 100%;
+    border-spacing: 0;
+    line-height: 1.55;
+    text-align: left;
+    background: var(--surface);
+    overflow-wrap: anywhere;
+}
+
+.comparison caption {
+    padding: 1rem;
+    border-radius: .65rem .65rem 0 0;
+    text-align: left;
+    color: var(--surface);
+    background: var(--ink);
+    font-size: 1.125rem;
+    font-weight: 700;
+}
+
+.comparison :is(th, td) {
+    padding: .875rem clamp(.625rem, 1.5vw, 1.125rem);
+    border-bottom: 1px solid var(--line);
+    vertical-align: top;
+}
+
+.comparison thead { background: var(--mist); }
+.comparison th:first-child { width: 35%; }
+.comparison .guide-status .text-link { display: flex; width: fit-content; }
